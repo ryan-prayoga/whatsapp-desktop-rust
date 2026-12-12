@@ -117,13 +117,13 @@
   window.showFloatingToast = showFloatingToast;
 
   // --- 4. Tauri IPC Helper ---
-  function invokeBackend(cmd, args) {
+  function invokeBackend(cmd, args, options) {
     args = args || {};
     if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
-      return window.__TAURI__.core.invoke(cmd, args);
+      return window.__TAURI__.core.invoke(cmd, args, options);
     }
     if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) {
-      return window.__TAURI_INTERNALS__.invoke(cmd, args);
+      return window.__TAURI_INTERNALS__.invoke(cmd, args, options);
     }
     console.warn('[Tauri IPC fallback] No global Tauri found yet for command:', cmd);
     return Promise.resolve(null);
@@ -392,11 +392,14 @@
 
   // --- 11. Intercept Blob / PDF Media Downloads ---
   (function() {
-    var lastDocName = 'dokumen.pdf';
+    var lastDocName = '';
+    var activeDownloads = new Set();
+    var downloadChunkSize = 256 * 1024;
 
     document.addEventListener('click', function(e) {
+      lastDocName = '';
       var el = e.target;
-      while (el && el !== document.body) {
+      while (el instanceof Element && el !== document.body) {
         var title = el.getAttribute('title') || '';
         var match = title.match(/([a-zA-Z0-9_\-\.\s\(\)]+\.(pdf|docx?|xlsx?|pptx?|txt|csv|rtf|zip|png|jpg))/i);
         if (match && match[1]) {
@@ -413,54 +416,70 @@
       }
     }, true);
 
-    function captureDownload(href, filename) {
-      if (!filename) filename = lastDocName || 'whatsapp_download';
+    async function saveDownload(href, filename) {
+      var id;
+      var reader;
+      var offset = 0;
       showFloatingToast('Menyimpan berkas: ' + filename + '...');
-      fetch(href)
-        .then(function(res) { return res.blob(); })
-        .then(function(blob) {
-          var reader = new FileReader();
-          reader.onloadend = function() {
-            var b64 = reader.result;
-            invokeBackend('save_downloaded_file', { filename: filename, dataUri: b64 }).then(function(savedPath) {
-              if (savedPath) {
-                showFloatingToast('Berhasil disimpan: ' + filename);
-              }
-            }).catch(function(err) {
-              showFloatingToast('Gagal menyimpan berkas.');
-            });
-          };
-          reader.readAsDataURL(blob);
-        })
-        .catch(function(err) {
-          console.error('Download capture error:', err);
-        });
+
+      try {
+        // Fetch the URL before awaiting IPC, since WhatsApp may revoke it after the click.
+        var response = await fetch(href);
+        if (!response.ok || !response.body) throw new Error('Berkas tidak dapat dibaca.');
+        reader = response.body.getReader();
+        id = await invokeBackend('begin_download', { filename: filename });
+        if (id == null) throw new Error('Penyimpanan lokal tidak tersedia.');
+
+        for (;;) {
+          var chunk = await reader.read();
+          if (chunk.done) break;
+          for (var start = 0; start < chunk.value.length; start += downloadChunkSize) {
+            var bytes = chunk.value.subarray(start, start + downloadChunkSize);
+            await invokeBackend('append_download', bytes, { headers: {
+              'x-download-id': String(id),
+              'x-download-offset': String(offset)
+            } });
+            offset += bytes.length;
+          }
+        }
+
+        await invokeBackend('finish_download', { id: id, size: offset });
+        showFloatingToast('Berhasil disimpan: ' + filename);
+      } catch (err) {
+        if (id != null) await invokeBackend('cancel_download', { id: id }).catch(function() {});
+        if (reader) await reader.cancel().catch(function() {});
+        console.error('Download capture error:', err);
+        showFloatingToast('Gagal menyimpan berkas.');
+      } finally {
+        activeDownloads.delete(href);
+        if (reader) reader.releaseLock();
+      }
+    }
+
+    function captureAnchorDownload(anchor) {
+      var filename = anchor.getAttribute('download');
+      var href = anchor.href;
+      if (filename === null || !href || (!href.startsWith('blob:') && !href.startsWith('data:'))) {
+        return false;
+      }
+
+      // Previewing a blob does not save it. Only a download action starts a transfer.
+      if (!activeDownloads.has(href)) {
+        activeDownloads.add(href);
+        saveDownload(href, filename || lastDocName || 'whatsapp_download');
+      }
+      return true;
     }
 
     var origAnchorClick = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function() {
-      var dl = this.getAttribute('download');
-      var href = this.href || this.getAttribute('href');
-      if ((dl !== null || this.download) && href && (href.indexOf('blob:') === 0 || href.indexOf('data:') === 0)) {
-        var name = dl || this.download || lastDocName;
-        captureDownload(href, name);
-        return;
-      }
-      return origAnchorClick.apply(this, arguments);
+      if (!captureAnchorDownload(this)) return origAnchorClick.apply(this, arguments);
     };
 
-    // --- Blob Interception for Native Document Downloads ---
-    var origCreateObjectURL = URL.createObjectURL;
-    URL.createObjectURL = function(blob) {
-      var url = origCreateObjectURL.apply(this, arguments);
-      // Only capture PDF documents for native download directory saving
-      if (blob && (blob.type === 'application/pdf' || (blob.type && blob.type.indexOf('pdf') >= 0))) {
-        var name = lastDocName.toLowerCase().endsWith('.pdf') ? lastDocName : (lastDocName + '.pdf');
-        captureDownload(url, name);
-      }
-      // Never revoke or destroy blobs: WhatsApp Web manages media, stickers, and chat background lifecycle natively
-      return url;
-    };
+    document.addEventListener('click', function(e) {
+      var anchor = e.target instanceof Element && e.target.closest('a[download]');
+      if (!e.defaultPrevented && anchor && captureAnchorDownload(anchor)) e.preventDefault();
+    });
 
     window.cleanMemoryCaches = function() {
       // Safe no-op: preserve CacheStorage and Blobs so media and stickers remain instant
@@ -827,28 +846,8 @@
     overlay.onclick = function(e) { if (e.target === overlay) closeShortcuts(); };
   };
 
-  // --- 16b. Platform Asset Resolver & Direct In-App Auto-Updater ---
-  function findPlatformAsset(assets) {
-    if (!assets || !assets.length) return null;
-    if (isMac) {
-      var tarAsset = assets.find(function(a) { return a.name && a.name.indexOf('universal.app.tar.gz') >= 0; });
-      if (tarAsset) return tarAsset;
-      var dmgAsset = assets.find(function(a) { return a.name && a.name.indexOf('aarch64.dmg') >= 0; })
-                  || assets.find(function(a) { return a.name && a.name.indexOf('.dmg') >= 0; });
-      return dmgAsset || assets[0];
-    } else if (isWin) {
-      var exeAsset = assets.find(function(a) { return a.name && a.name.indexOf('setup.exe') >= 0; })
-                  || assets.find(function(a) { return a.name && a.name.indexOf('.exe') >= 0; })
-                  || assets.find(function(a) { return a.name && a.name.indexOf('.msi') >= 0; });
-      return exeAsset || assets[0];
-    } else {
-      var linuxAsset = assets.find(function(a) { return a.name && a.name.indexOf('.AppImage') >= 0; })
-                    || assets.find(function(a) { return a.name && a.name.indexOf('.deb') >= 0; });
-      return linuxAsset || assets[0];
-    }
-  }
-
-  window.showDirectUpdateModal = function(releaseData, asset) {
+  // --- 16b. In-App Updater ---
+  function showDirectUpdateModal(version) {
     var existing = document.getElementById('wa-direct-update-overlay');
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
 
@@ -860,8 +859,7 @@
     var textMut = isDark ? '#8696a0' : '#667781';
     var accent = isDark ? '#00a884' : '#008069';
 
-    var latestTag = (releaseData.tag_name || '').trim();
-    var assetSizeMB = (asset && asset.size) ? (asset.size / (1024 * 1024)).toFixed(1) + ' MB' : '';
+    var latestTag = 'v' + version;
 
     var overlay = document.createElement('div');
     overlay.id = 'wa-direct-update-overlay';
@@ -878,15 +876,15 @@
       '    </div>' +
       '    <div>' +
       '      <h3 style="margin:0;font-size:15px;font-weight:600;color:' + textPri + ';">Pembaruan Aplikasi Tersedia</h3>' +
-      '      <span style="font-size:11.5px;color:' + textMut + ';">WhatsApp Desk ' + latestTag + (assetSizeMB ? ' (' + assetSizeMB + ')' : '') + '</span>' +
+      '      <span style="font-size:11.5px;color:' + textMut + ';">WhatsApp Desk ' + latestTag + '</span>' +
       '    </div>' +
       '  </div>' +
       '  <button id="wa-update-modal-close-x" style="background:transparent;border:none;color:' + textMut + ';cursor:pointer;padding:4px;display:flex;">' + ICONS.close + '</button>' +
       '</div>' +
       '<div style="background:' + cardBg + ';border:1px solid ' + border + ';border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;">' +
-      '  <strong style="font-size:12.5px;color:' + textPri + ';">Pembaruan Langsung Otomatis</strong>' +
+      '  <strong style="font-size:12.5px;color:' + textPri + ';">Pemasangan Pembaruan</strong>' +
       '  <div style="font-size:11.5px;color:' + textMut + ';line-height:1.5;">' +
-      '    Versi terbaru siap dipasang. Anda dapat memperbarui langsung secara instan tanpa perlu membuka peramban web atau mengunduh manual.' +
+      '    Tanda tangan paket diperiksa sebelum pembaruan dipasang.' +
       '  </div>' +
       '  <div id="wa-update-progress-box" style="display:none;flex-direction:column;gap:6px;margin-top:4px;">' +
       '    <div style="display:flex;justify-content:space-between;font-size:11px;color:' + accent + ';font-weight:500;">' +
@@ -914,7 +912,7 @@
     document.getElementById('wa-update-modal-close-x').onclick = closeUpdateModal;
     document.getElementById('wa-btn-update-cancel').onclick = closeUpdateModal;
     document.getElementById('wa-btn-update-gh').onclick = function() {
-      invokeBackend('open_external_url', { url: releaseData.html_url || 'https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest' });
+      invokeBackend('open_external_url', { url: 'https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/tag/' + encodeURIComponent(latestTag) });
     };
 
     var btnStart = document.getElementById('wa-btn-update-start');
@@ -931,8 +929,7 @@
       showFloatingToast('Mengunduh ' + latestTag + '...');
 
       invokeBackend('download_and_install_update', {
-        downloadUrl: asset.browser_download_url,
-        assetName: asset.name
+        expectedVersion: version
       }).then(function(msg) {
         statusText.textContent = msg || 'Pembaruan berhasil! Memulai ulang aplikasi...';
         showFloatingToast(msg || 'Pembaruan selesai! Memulai ulang...');
@@ -945,7 +942,7 @@
         showFloatingToast('Gagal: ' + err);
       });
     };
-  };
+  }
 
   // --- 17. Settings / Control Center Modal (Clean & Modern, Zero Emojis) ---
   window.showSettingsModal = function() {
@@ -974,7 +971,7 @@
       '    </div>' +
       '    <div>' +
       '      <h3 id="wa-modal-title" style="margin:0;font-size:15px;font-weight:600;">WhatsApp Desk</h3>' +
-      '      <span id="wa-modal-sub" style="font-size:11px;">Klien Ringan Cepat · Versi 0.2.8</span>' +
+      '      <span id="wa-modal-sub" style="font-size:11px;">Klien Ringan Cepat · Versi 0.2.9</span>' +
       '    </div>' +
       '  </div>' +
       '  <button id="wa-settings-close-x" style="background:transparent;border:none;cursor:pointer;padding:6px;border-radius:4px;display:flex;align-items:center;justify-content:center;">' + ICONS.close + '</button>' +
@@ -1361,20 +1358,10 @@
       showFloatingToast('Memeriksa pembaruan...');
       invokeBackend('check_for_updates')
         .then(function(res) {
-          if (res && res.available && res.download_url) {
-            var releaseData = {
-              tag_name: res.latest_tag || ('v' + res.latest_version),
-              html_url: 'https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/tag/' + (res.latest_tag || ('v' + res.latest_version)),
-              body: res.notes || ''
-            };
-            var asset = {
-              name: res.asset_name,
-              browser_download_url: res.download_url,
-              size: res.asset_size
-            };
-            window.showDirectUpdateModal(releaseData, asset);
+          if (res && res.latest_version) {
+            showDirectUpdateModal(res.latest_version);
           } else {
-            var curr = (res && res.current_version) ? res.current_version : '0.2.8';
+            var curr = (res && res.current_version) ? res.current_version : '0.2.9';
             showFloatingToast('WhatsApp Desk sudah versi terbaru (v' + curr + ')');
           }
         })

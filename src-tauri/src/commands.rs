@@ -226,396 +226,61 @@ pub fn open_download_dir(app: AppHandle) -> Result<(), String> {
     open::that(&dir).map_err(|e| e.to_string())
 }
 
-fn get_unique_file_path(dir: &Path, filename: &str) -> PathBuf {
-    let base_path = dir.join(filename);
-    if !base_path.exists() {
-        return base_path;
-    }
-
-    let stem = Path::new(filename)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("download");
-    let ext = Path::new(filename)
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|e| format!(".{}", e))
-        .unwrap_or_default();
-
-    let mut counter = 1;
-    loop {
-        let candidate = dir.join(format!("{} ({}){}", stem, counter, ext));
-        if !candidate.exists() {
-            return candidate;
-        }
-        counter += 1;
-    }
-}
-
-#[tauri::command]
-pub fn save_downloaded_file(app: AppHandle, filename: String, data_uri: String) -> Result<String, String> {
-    use base64::Engine as _;
-    let download_dir = get_effective_download_dir(&app);
-    fs::create_dir_all(&download_dir).map_err(|e| format!("Failed to create download dir: {}", e))?;
-
-    // Sanitize filename
-    let clean_filename = Path::new(&filename)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("whatsapp_file");
-
-    // Extract base64 payload
-    let b64_payload = if let Some(idx) = data_uri.find(";base64,") {
-        &data_uri[idx + 8..]
-    } else {
-        &data_uri
-    };
-
-    let raw_bytes = base64::engine::general_purpose::STANDARD
-        .decode(b64_payload.trim())
-        .map_err(|e| format!("Base64 decode error: {}", e))?;
-
-    let target_path = get_unique_file_path(&download_dir, clean_filename);
-    fs::write(&target_path, raw_bytes)
-        .map_err(|e| format!("Failed to write file: {}", e))?;
-
-    Ok(target_path.to_string_lossy().to_string())
-}
-
-fn get_current_app_bundle() -> PathBuf {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(macos_dir) = exe.parent() {
-            if let Some(contents_dir) = macos_dir.parent() {
-                if let Some(app_bundle) = contents_dir.parent() {
-                    if app_bundle.extension().map_or(false, |ext| ext == "app") {
-                        return app_bundle.to_path_buf();
-                    }
-                }
-            }
-        }
-    }
-    PathBuf::from("/Applications/WhatsApp Desk.app")
-}
-
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[derive(serde::Serialize)]
 pub struct UpdateCheckResult {
-    pub available: bool,
-    pub current_version: String,
-    pub latest_version: String,
-    pub latest_tag: String,
-    pub notes: String,
-    pub download_url: String,
-    pub asset_name: String,
-    pub asset_size: u64,
+    current_version: String,
+    latest_version: Option<String>,
 }
 
-fn is_version_newer(current: &str, latest: &str) -> bool {
-    let parse_parts = |v: &str| -> Vec<u32> {
-        v.split('.')
-            .filter_map(|p| p.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse::<u32>().ok())
-            .collect()
-    };
+async fn available_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
+    use tauri_plugin_updater::UpdaterExt;
 
-    let curr_parts = parse_parts(current);
-    let late_parts = parse_parts(latest);
-
-    let max_len = curr_parts.len().max(late_parts.len());
-    for i in 0..max_len {
-        let c = curr_parts.get(i).copied().unwrap_or(0);
-        let l = late_parts.get(i).copied().unwrap_or(0);
-        if l > c {
-            return true;
-        } else if l < c {
-            return false;
-        }
-    }
-    false
+    app.updater_builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|err| err.to_string())?
+        .check()
+        .await
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
-pub fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> {
-    let current_version = app.package_info().version.to_string();
-
-    #[cfg(target_os = "windows")]
-    let curl_bin = "curl.exe";
-    #[cfg(not(target_os = "windows"))]
-    let curl_bin = "curl";
-
-    let output = std::process::Command::new(curl_bin)
-        .arg("-s")
-        .arg("-L")
-        .arg("--connect-timeout")
-        .arg("10")
-        .arg("--max-time")
-        .arg("20")
-        .arg("-H")
-        .arg("User-Agent: WhatsApp-Desk-Updater")
-        .arg("-H")
-        .arg("Accept: application/vnd.github.v3+json")
-        .arg("https://api.github.com/repos/ryan-prayoga/whatsapp-desktop-rust/releases/latest")
-        .output()
-        .map_err(|e| format!("Gagal menghubungi server rilis: {}", e))?;
-
-    if !output.status.success() {
-        return Err("Gagal memeriksa versi rilis terbaru dari GitHub".to_string());
-    }
-
-    let json_str = String::from_utf8_lossy(&output.stdout);
-    let release: serde_json::Value = serde_json::from_str(&json_str)
-        .map_err(|e| format!("Format respons rilis tidak valid: {}", e))?;
-
-    let tag_name = release.get("tag_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim();
-
-    let latest_version = tag_name.trim_start_matches('v').to_string();
-    let notes = release.get("body")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-
-    if latest_version.is_empty() {
-        return Err("Tidak dapat membaca nomor versi rilis terbaru".to_string());
-    }
-
-    let is_newer = is_version_newer(&current_version, &latest_version);
-
-    let mut selected_url = String::new();
-    let mut selected_name = String::new();
-    let mut selected_size = 0u64;
-
-    if is_newer {
-        let assets = release.get("assets").and_then(|v| v.as_array());
-        if let Some(asset_list) = assets {
-            #[cfg(target_os = "macos")]
-            {
-                // Prefer .app.tar.gz for seamless background replacement and auto-restart, fallback to .dmg
-                for a in asset_list {
-                    if let Some(name) = a.get("name").and_then(|v| v.as_str()) {
-                        if name.ends_with(".app.tar.gz") {
-                            selected_name = name.to_string();
-                            selected_url = a.get("browser_download_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            selected_size = a.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-                            break;
-                        }
-                    }
-                }
-                if selected_url.is_empty() {
-                    for a in asset_list {
-                        if let Some(name) = a.get("name").and_then(|v| v.as_str()) {
-                            if name.ends_with(".dmg") {
-                                selected_name = name.to_string();
-                                selected_url = a.get("browser_download_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                                selected_size = a.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-
-            #[cfg(target_os = "windows")]
-            {
-                for a in asset_list {
-                    if let Some(name) = a.get("name").and_then(|v| v.as_str()) {
-                        if name.ends_with("-setup.exe") || name.ends_with(".exe") {
-                            selected_name = name.to_string();
-                            selected_url = a.get("browser_download_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            selected_size = a.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-                            break;
-                        }
-                    }
-                }
-            }
-
-            #[cfg(target_os = "linux")]
-            {
-                for a in asset_list {
-                    if let Some(name) = a.get("name").and_then(|v| v.as_str()) {
-                        if name.ends_with(".AppImage") {
-                            selected_name = name.to_string();
-                            selected_url = a.get("browser_download_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            selected_size = a.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-                            break;
-                        }
-                    }
-                }
-                if selected_url.is_empty() {
-                    for a in asset_list {
-                        if let Some(name) = a.get("name").and_then(|v| v.as_str()) {
-                            if name.ends_with(".deb") {
-                                selected_name = name.to_string();
-                                selected_url = a.get("browser_download_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                                selected_size = a.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
+pub async fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> {
     Ok(UpdateCheckResult {
-        available: is_newer && !selected_url.is_empty(),
-        current_version,
-        latest_version,
-        latest_tag: tag_name.to_string(),
-        notes,
-        download_url: selected_url,
-        asset_name: selected_name,
-        asset_size: selected_size,
+        current_version: app.package_info().version.to_string(),
+        latest_version: available_update(&app).await?.map(|update| update.version),
     })
 }
 
+#[derive(Default)]
+pub struct UpdateInstall(tauri::async_runtime::Mutex<()>);
+
 #[tauri::command]
 pub async fn download_and_install_update(
-    _app: AppHandle,
-    download_url: String,
-    asset_name: String,
+    app: AppHandle,
+    install: tauri::State<'_, UpdateInstall>,
+    expected_version: String,
 ) -> Result<String, String> {
-    if !download_url.starts_with("https://") {
-        return Err("Protokol URL tidak aman atau tidak valid".to_string());
+    if cfg!(debug_assertions) {
+        return Err("Pembaruan hanya dapat dipasang dari paket rilis.".into());
     }
 
-    let temp_dir = std::env::temp_dir().join("wa_desk_update");
-    let _ = fs::create_dir_all(&temp_dir);
-    let downloaded_file = temp_dir.join(&asset_name);
+    let _install = install.0.try_lock().map_err(|_| "Pembaruan sedang dipasang.")?;
+    let mut update = available_update(&app)
+        .await?
+        .filter(|update| update.version == expected_version)
+        .ok_or("Versi pembaruan berubah. Periksa pembaruan lagi.")?;
 
-    #[cfg(target_os = "macos")]
-    {
-        let status = std::process::Command::new("curl")
-            .arg("-L")
-            .arg("-f")
-            .arg("-s")
-            .arg("-o")
-            .arg(&downloaded_file)
-            .arg(&download_url)
-            .status()
-            .map_err(|e| format!("Gagal mengunduh pembaruan: {}", e))?;
+    update.timeout = Some(std::time::Duration::from_secs(600));
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|err| err.to_string())?;
 
-        if !status.success() {
-            return Err("Gagal mengunduh berkas dari GitHub Releases".to_string());
-        }
+    #[cfg(not(target_os = "windows"))]
+    app.request_restart();
 
-        if asset_name.ends_with(".tar.gz") {
-            let extract_dir = temp_dir.join("extracted");
-            let _ = fs::remove_dir_all(&extract_dir);
-            let _ = fs::create_dir_all(&extract_dir);
-
-            let tar_status = std::process::Command::new("tar")
-                .arg("-xzf")
-                .arg(&downloaded_file)
-                .arg("-C")
-                .arg(&extract_dir)
-                .status()
-                .map_err(|e| format!("Gagal mengekstrak berkas pembaruan: {}", e))?;
-
-            if !tar_status.success() {
-                return Err("Gagal mengekstrak berkas pembaruan".to_string());
-            }
-
-            let new_app = extract_dir.join("WhatsApp Desk.app");
-            if !new_app.exists() {
-                return Err("Arsip pembaruan tidak berisi WhatsApp Desk.app".to_string());
-            }
-
-            let target_app = get_current_app_bundle();
-
-            let updater_script = temp_dir.join("finish_update.sh");
-            let script_content = format!(
-                "#!/bin/bash\n\
-                sleep 1\n\
-                xattr -dr com.apple.quarantine \"{}\" 2>/dev/null\n\
-                rm -rf \"{}\"\n\
-                cp -R \"{}\" \"{}\"\n\
-                rm -rf \"{}\"\n\
-                open -n \"{}\"\n",
-                new_app.display(),
-                target_app.display(),
-                new_app.display(),
-                target_app.display(),
-                temp_dir.display(),
-                target_app.display(),
-            );
-
-            fs::write(&updater_script, script_content)
-                .map_err(|e| format!("Gagal menyiapkan skrip instalasi: {}", e))?;
-
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&updater_script, fs::Permissions::from_mode(0o755));
-
-            let _ = std::process::Command::new("sh")
-                .arg(&updater_script)
-                .spawn();
-
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(800));
-                std::process::exit(0);
-            });
-
-            return Ok("Pembaruan berhasil dipasang. Aplikasi akan segera dimulai ulang...".to_string());
-        } else if asset_name.ends_with(".dmg") {
-            let _ = std::process::Command::new("open").arg(&downloaded_file).status();
-            return Ok("Installer DMG berhasil diunduh dan dibuka.".to_string());
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let status = std::process::Command::new("curl.exe")
-            .arg("-L")
-            .arg("-f")
-            .arg("-s")
-            .arg("-o")
-            .arg(&downloaded_file)
-            .arg(&download_url)
-            .status()
-            .map_err(|e| format!("Gagal mengunduh pembaruan: {}", e))?;
-
-        if !status.success() {
-            return Err("Gagal mengunduh installer Windows".to_string());
-        }
-
-        let _ = std::process::Command::new(&downloaded_file).spawn();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(1000));
-            std::process::exit(0);
-        });
-
-        return Ok("Installer pembaruan dijalankan. Aplikasi akan ditutup...".to_string());
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        let status = std::process::Command::new("curl")
-            .arg("-L")
-            .arg("-f")
-            .arg("-s")
-            .arg("-o")
-            .arg(&downloaded_file)
-            .arg(&download_url)
-            .status()
-            .map_err(|e| format!("Gagal mengunduh pembaruan: {}", e))?;
-
-        if !status.success() {
-            return Err("Gagal mengunduh berkas pembaruan Linux".to_string());
-        }
-
-        if asset_name.ends_with(".AppImage") {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&downloaded_file, fs::Permissions::from_mode(0o755));
-            let _ = std::process::Command::new(&downloaded_file).spawn();
-            std::process::exit(0);
-        } else {
-            let _ = open::that(&downloaded_file);
-        }
-
-        return Ok("Berkas pembaruan Linux berhasil diunduh.".to_string());
-    }
-
-    Ok("Proses pembaruan selesai.".to_string())
+    Ok("Pembaruan berhasil dipasang.".into())
 }
 
 #[tauri::command]
@@ -630,21 +295,4 @@ pub fn set_native_theme(app: AppHandle, theme: String) -> Result<(), String> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_is_version_newer() {
-        assert!(is_version_newer("0.2.7", "0.2.8"));
-        assert!(is_version_newer("0.2.7", "0.3.0"));
-        assert!(is_version_newer("0.2.7", "1.0.0"));
-        assert!(!is_version_newer("0.2.8", "0.2.7"));
-        assert!(!is_version_newer("0.2.8", "0.2.8"));
-        assert!(!is_version_newer("1.0.0", "0.9.9"));
-        assert!(is_version_newer("0.2.7", "0.2.7.1"));
-    }
-}
-
 

@@ -8,6 +8,7 @@ on:
 
 jobs:
   release:
+    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
     strategy:
@@ -51,7 +52,7 @@ jobs:
         run: pnpm install
 
       - name: Build Tauri App
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -59,7 +60,35 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'WhatsApp Desk ${{ github.ref_name }} (macOS, Windows, Linux)'
-          releaseBody: 'See changelog for details.'
-          releaseDraft: false
+          releaseBody: |
+            - Verifikasi tanda tangan paket sebelum memasang pembaruan.
+            - Unduhan file ditulis bertahap untuk mengurangi penggunaan memori.
+            - Pratinjau PDF tidak lagi membuat salinan unduhan.
+            - File unduhan parsial dibersihkan saat halaman dimuat ulang atau setelah aplikasi dibuka lagi.
+          releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  verify-and-publish:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install signature verifier
+        run: sudo apt-get update && sudo apt-get install -y minisign
+
+      - name: Verify macOS updater
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/verify-macos-updater.py "$RELEASE_TAG" "$RELEASE_REPO"
+
+      - name: Publish verified release
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release edit "$RELEASE_TAG" --verify-tag --draft=false --latest

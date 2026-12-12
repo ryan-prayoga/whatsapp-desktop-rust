@@ -4,19 +4,18 @@ Aplikasi Desktop WhatsApp yang **ultra-ringan, cepat, dan hemat memori** untuk *
 
 Aplikasi ini memanfaatkan webview engine bawaan sistem operasi (Apple WebKit di macOS, Microsoft Edge WebView2 di Windows, dan WebKitGTK di Linux). Tanpa beban runtime Chromium + Node.js dari Electron, aplikasi ini memangkas konsumsi RAM hingga **~90%** dan memangkas ukuran instalasi dari ratusan megabyte menjadi hanya beberapa megabyte.
 
-[![Download Latest Release](https://img.shields.io/github/v/release/ryan-prayoga/whatsapp-desktop-rust?label=Download%20v0.2.8&color=00a884)](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest)
+[![Download Latest Release](https://img.shields.io/github/v/release/ryan-prayoga/whatsapp-desktop-rust?label=Download%20v0.2.9&color=00a884)](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest)
 
 ### 📥 Unduh Installer (Multi-Platform)
 
 | Sistem Operasi | Berkas Installer | Tipe |
 | :--- | :--- | :--- |
-| **macOS** | [**WhatsApp.Desk_0.2.8_universal.dmg**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.8_universal.dmg) | Universal (Apple Silicon & Intel) |
-| **macOS** | [**WhatsApp.Desk_0.2.8_aarch64.dmg**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.8_aarch64.dmg) | Apple Silicon (M1/M2/M3/M4) |
-| **Windows** | [**WhatsApp.Desk_0.2.8_x64-setup.exe**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.8_x64-setup.exe) | Setup Installer (.exe) |
-| **Windows** | [**WhatsApp.Desk_0.2.8_x64_en-US.msi**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.8_x64_en-US.msi) | Windows MSI Installer |
-| **Linux** | [**WhatsApp.Desk_0.2.8_amd64.deb**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.8_amd64.deb) | Debian / Ubuntu / Mint (.deb) |
-| **Linux** | [**WhatsApp.Desk_0.2.8_amd64.AppImage**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.8_amd64.AppImage) | Universal Portable (.AppImage) |
-| **Linux** | [**WhatsApp.Desk-0.2.8-1.x86_64.rpm**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk-0.2.8-1.x86_64.rpm) | Fedora / RHEL / openSUSE (.rpm) |
+| **macOS** | [**WhatsApp.Desk_0.2.9_universal.dmg**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.9_universal.dmg) | Universal (Apple Silicon & Intel) |
+| **Windows** | [**WhatsApp.Desk_0.2.9_x64-setup.exe**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.9_x64-setup.exe) | Setup Installer (.exe) |
+| **Windows** | [**WhatsApp.Desk_0.2.9_x64_en-US.msi**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.9_x64_en-US.msi) | Windows MSI Installer |
+| **Linux** | [**WhatsApp.Desk_0.2.9_amd64.deb**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.9_amd64.deb) | Debian / Ubuntu / Mint (.deb) |
+| **Linux** | [**WhatsApp.Desk_0.2.9_amd64.AppImage**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.2.9_amd64.AppImage) | Universal Portable (.AppImage) |
+| **Linux** | [**WhatsApp.Desk-0.2.9-1.x86_64.rpm**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk-0.2.9-1.x86_64.rpm) | Fedora / RHEL / openSUSE (.rpm) |
 
 ---
 
@@ -40,7 +39,7 @@ Aplikasi ini memanfaatkan webview engine bawaan sistem operasi (Apple WebKit di 
 - **Mode Privasi (Anti-Intip):** Tekan `Cmd/Ctrl + Shift + P` untuk menyamarkan (*blur*) pesan, gambar, dan nama kontak di tempat umum. Arahkan mouse ke pesan untuk membacanya.
 - **Always on Top (Pin Window):** Tekan `Cmd/Ctrl + Shift + T` untuk menyematkan jendela agar selalu berada di posisi paling depan.
 - **Mute Audio Seketika:** Tekan `Cmd/Ctrl + Shift + M` untuk mematikan/menyalakan semua audio notifikasi chat.
-- **Penyimpanan Unduhan Chat Permanen:** Berkas, gambar, dan dokumen PDF otomatis dicegat dari blob terenkripsi dan disimpan ke folder `Downloads/WhatsApp Downloads` tanpa kendala stuck viewer.
+- **Penyimpanan Unduhan Chat Permanen:** Tindakan unduh menyimpan berkas, gambar, dan PDF ke `Downloads/WhatsApp Downloads` atau folder pilihan pengguna. Membuka pratinjau PDF hanya menampilkan dokumen.
 - **Badge Unread di Dock (macOS):** Jumlah pesan belum dibaca otomatis tersinkronisasi pada icon aplikasi di Dock macOS.
 - **Menu Bar & Tray Icon:** Menu bar native Cocoa di macOS (`Cmd+C`, `Cmd+V`, `Cmd+A`, `Cmd+Z`) dan System Tray terintegrasi di semua platform.
 - **Pencegatan Link Eksternal:** Tautan tautan luar otomatis dibuka di browser default sistem tanpa mengganggu jendela WhatsApp.

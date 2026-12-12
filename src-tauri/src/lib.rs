@@ -1,4 +1,5 @@
 mod commands;
+mod downloads;
 mod tray;
 
 use tauri::{Manager, WindowEvent};
@@ -22,7 +23,10 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(commands::UpdateInstall::default())
+        .manage(downloads::Downloads::default());
 
     // 2. Invoke Handlers
     builder = builder.invoke_handler(tauri::generate_handler![
@@ -31,7 +35,10 @@ pub fn run() {
         commands::open_download_dir,
         commands::open_external_url,
         commands::update_dock_badge,
-        commands::save_downloaded_file,
+        downloads::begin_download,
+        downloads::append_download,
+        downloads::finish_download,
+        downloads::cancel_download,
         commands::get_download_dir,
         commands::set_download_dir,
         commands::reset_download_dir,
@@ -46,6 +53,11 @@ pub fn run() {
     // 3. Setup & App Lifecycle
     builder
         .setup(|app| {
+            let dir = commands::get_effective_download_dir(app.handle());
+            if let Err(err) = app.state::<downloads::Downloads>().recover(&dir) {
+                log::warn!("Gagal membersihkan unduhan sementara: {err}");
+            }
+
             // Setup System Tray
             if let Err(e) = tray::create_tray(app.handle()) {
                 eprintln!("Failed to create system tray: {}", e);
@@ -72,6 +84,11 @@ pub fn run() {
             .resizable(true)
             .devtools(true)
             .user_agent(user_agent)
+            .on_page_load(|window, payload| {
+                if payload.event() == tauri::webview::PageLoadEvent::Started {
+                    window.state::<downloads::Downloads>().cancel_all();
+                }
+            })
             .initialization_script(include_str!("../assets/injected.js"));
 
             let _window = win_builder.build()?;
