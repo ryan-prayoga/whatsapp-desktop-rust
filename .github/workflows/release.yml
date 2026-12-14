@@ -69,11 +69,23 @@ jobs:
         env:
           IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
           # Without a Developer ID the macOS app ships unsigned: Gatekeeper warns
           # on first launch and Keychain may ask again after each update.
+          # Tauri tries to import a certificate whenever these variables exist,
+          # even empty, so they are only defined for a signed build.
           if [[ "$IDENTITY" == "Developer ID Application: "* && -n "$CERTIFICATE" ]]; then
-            echo "SIGNED_MACOS=true" >> "$GITHUB_ENV"
+            {
+              echo "SIGNED_MACOS=true"
+              echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
+              echo "APPLE_CERTIFICATE<<APPLE_CERTIFICATE_EOF"
+              echo "$CERTIFICATE"
+              echo "APPLE_CERTIFICATE_EOF"
+              echo "APPLE_CERTIFICATE_PASSWORD<<APPLE_PASSWORD_EOF"
+              echo "$PASSWORD"
+              echo "APPLE_PASSWORD_EOF"
+            } >> "$GITHUB_ENV"
           elif [[ -n "$IDENTITY$CERTIFICATE" ]]; then
             echo "::error::APPLE_SIGNING_IDENTITY must name a Developer ID Application certificate, and APPLE_CERTIFICATE must hold it."
             exit 1
@@ -85,9 +97,6 @@ jobs:
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
