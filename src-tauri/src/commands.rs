@@ -16,13 +16,10 @@ pub fn send_notification(window: WebviewWindow, title: String, body: String) -> 
     } else {
         &title
     };
-    let title = if window.label() == "main" {
-        title.to_owned()
-    } else {
-        format!(
-            "{title} · {}",
-            window.title().unwrap_or_else(|_| "WhatsApp Desk".into())
-        )
+    // With several accounts, name the one the message arrived in.
+    let title = match crate::accounts::display_name(window.app_handle(), window.label()) {
+        Some(account) => format!("{title} · {account}"),
+        None => title.to_owned(),
     };
     window
         .app_handle()
@@ -64,43 +61,84 @@ fn total_unread(counts: &HashMap<String, u64>) -> u64 {
     counts.values().copied().fold(0, u64::saturating_add)
 }
 
+/// Confirmed unread totals per account window label.
+pub fn unread_counts(app: &AppHandle) -> HashMap<String, u64> {
+    app.state::<Badges>()
+        .0
+        .lock()
+        .map(|counts| counts.clone())
+        .unwrap_or_default()
+}
+
 #[tauri::command]
 pub fn update_dock_badge(window: WebviewWindow, count: String) -> Result<(), String> {
+    let count = match count.trim() {
+        "" | "•" => 0,
+        value => value
+            .parse::<u64>()
+            .map_err(|_| "Jumlah pesan tidak valid")?,
+    };
     let app = window.app_handle();
-    let state = app.state::<Badges>();
-    let mut counts = state.0.lock().map_err(|err| err.to_string())?;
-    match count.trim() {
-        "" | "•" => {
-            counts.remove(window.label());
-        }
-        value => {
-            let count = value
-                .parse::<u64>()
-                .map_err(|_| "Jumlah pesan tidak valid")?;
-            if count == 0 {
-                counts.remove(window.label());
-            } else {
-                counts.insert(window.label().into(), count);
-            }
-        }
+    let (changed, counts) = {
+        let state = app.state::<Badges>();
+        let mut counts = state.0.lock().map_err(|err| err.to_string())?;
+        let previous = if count == 0 {
+            counts.remove(window.label())
+        } else {
+            counts.insert(window.label().into(), count)
+        };
+        (previous.unwrap_or(0) != count, counts.clone())
+    };
+    // The page repeats its total to repair silent OS resets, so the badge is
+    // always reapplied, but menus are rebuilt only when a count moved.
+    let result = apply_badge(app, Some(&window), &counts);
+    if changed {
+        crate::accounts::refresh(app);
     }
-    apply_badge(app, Some(&window), total_unread(&counts))
+    result
 }
 
 pub fn forget_badge(app: &AppHandle, label: &str) {
-    let state = app.state::<Badges>();
-    if let Ok(mut counts) = state.0.lock() {
-        if counts.remove(label).is_some() {
-            let window = app
-                .webview_windows()
-                .into_values()
-                .find(|window| window.label() != label);
-            let _ = apply_badge(app, window.as_ref(), total_unread(&counts));
+    let counts = {
+        let state = app.state::<Badges>();
+        let Ok(mut counts) = state.0.lock() else {
+            return;
+        };
+        if counts.remove(label).is_none() {
+            return;
         }
+        counts.clone()
     };
+    let window = app
+        .webview_windows()
+        .into_values()
+        .find(|window| window.label() != label);
+    let _ = apply_badge(app, window.as_ref(), &counts);
+    crate::menus::refresh(app);
 }
 
-fn apply_badge(app: &AppHandle, window: Option<&WebviewWindow>, count: u64) -> Result<(), String> {
+/// "Kerja 3, Pribadi 1" for the tray tooltip when several accounts are open.
+fn unread_breakdown(app: &AppHandle, counts: &HashMap<String, u64>) -> Option<String> {
+    let entries = crate::accounts::entries(app);
+    if entries.len() < 2 {
+        return None;
+    }
+    let parts: Vec<_> = entries
+        .iter()
+        .filter_map(|entry| {
+            let count = counts.get(&entry.label).copied().unwrap_or(0);
+            (count > 0).then(|| format!("{} {count}", entry.name))
+        })
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+fn apply_badge(
+    app: &AppHandle,
+    window: Option<&WebviewWindow>,
+    counts: &HashMap<String, u64>,
+) -> Result<(), String> {
+    let count = total_unread(counts);
     #[cfg(target_os = "macos")]
     if let Some(window) = window {
         window
@@ -111,15 +149,16 @@ fn apply_badge(app: &AppHandle, window: Option<&WebviewWindow>, count: u64) -> R
     let _ = window;
     #[cfg(not(target_os = "linux"))]
     if let Some(tray) = app.tray_by_id("main-tray") {
-        let tooltip = match count {
-            0 => "WhatsApp Desk".to_string(),
-            n => format!("WhatsApp Desk • {n} pesan belum dibaca"),
+        let tooltip = match (count, unread_breakdown(app, counts)) {
+            (0, _) => "WhatsApp Desk".to_string(),
+            (n, Some(parts)) => format!("WhatsApp Desk • {n} pesan belum dibaca ({parts})"),
+            (n, None) => format!("WhatsApp Desk • {n} pesan belum dibaca"),
         };
         tray.set_tooltip(Some(&tooltip))
             .map_err(|err| err.to_string())?;
     }
     #[cfg(target_os = "linux")]
-    let _ = (app, count);
+    let _ = (app, count, unread_breakdown);
     Ok(())
 }
 

@@ -9,11 +9,16 @@ const handlers = read('src/lib.rs');
 const runtime = read('assets/injected.js');
 
 test('each web command has a native handler and permission for account webviews', () => {
-  const commands = new Set([...runtime.matchAll(/invokeBackend\('([a-z_]+)'/g)].map(match => match[1]));
+  // The account store wraps invokeBackend in call(), so collect both.
+  const commands = new Set([...runtime.matchAll(/(?:invokeBackend|call)\('([a-z_]+)'/g)].map(match => match[1]));
   assert.ok(commands.has('set_native_theme'));
   assert.ok(commands.has('get_always_on_top'));
   assert.deepEqual(capability.windows, ['main', 'account-*']);
-  for (const command of ['list_accounts', 'add_account', 'open_account']) {
+  for (const command of [
+    'list_accounts', 'add_account', 'open_account', 'open_account_at', 'show_all_accounts',
+    'rename_account', 'move_account', 'remove_account', 'set_open_on_start',
+    'get_shared_settings', 'share_setting',
+  ]) {
     assert.ok(commands.has(command));
   }
   for (const command of commands) {
@@ -52,4 +57,26 @@ test('app lock state and authentication stay in the native layer', () => {
   assert.ok(runtime.includes("item.id = 'wa-rail-lock-item'"));
   // Locked notifications hide sender and message text.
   assert.match(read('src/commands.rs'), /AppLock>\(\)\.is_locked\(\)/);
+});
+
+test('settings changed in one account window are shared with the others', () => {
+  const accounts = read('src/accounts.rs');
+  for (const key of ['theme', 'badge', 'privacy', 'mute']) {
+    assert.ok(runtime.includes("shareSetting('" + key + "'"), key);
+    assert.ok(accounts.includes('("' + key + '", serde_json::Value::'), key);
+  }
+  // A change applied from another window is not sent back again.
+  assert.ok(runtime.includes('window.__waDeskApplySetting = function(key, value)'));
+  assert.ok(accounts.includes('if other.label() != window.label()'));
+});
+
+test('account switching is reachable from the page, the tray and the menu bar', () => {
+  const menus = read('src/menus.rs');
+  assert.ok(runtime.includes("/^Digit([1-9])$/"));
+  assert.ok(runtime.includes("item.id = 'wa-rail-account-item'"));
+  assert.ok(runtime.includes("strip.id = 'wa-account-strip'"));
+  assert.match(menus, /format!\("CmdOrCtrl\+\{\}", index \+ 1\)/);
+  assert.match(menus, /strip_prefix\("account:"\)/);
+  // The primary account keeps its login: it cannot be removed.
+  assert.match(read('src/accounts.rs'), /if id == 0 \{\n\s+return Err\("Akun utama tidak bisa dihapus\."/);
 });

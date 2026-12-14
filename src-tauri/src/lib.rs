@@ -2,6 +2,7 @@ mod accounts;
 mod applock;
 mod commands;
 mod downloads;
+mod menus;
 mod tray;
 
 use tauri::{Manager, WindowEvent};
@@ -36,6 +37,14 @@ pub fn run() {
         accounts::list_accounts,
         accounts::add_account,
         accounts::open_account,
+        accounts::open_account_at,
+        accounts::show_all_accounts,
+        accounts::rename_account,
+        accounts::move_account,
+        accounts::remove_account,
+        accounts::set_open_on_start,
+        accounts::get_shared_settings,
+        accounts::share_setting,
         applock::get_app_lock,
         applock::set_app_lock,
         applock::lock_app,
@@ -69,6 +78,9 @@ pub fn run() {
                 log::warn!("Gagal membersihkan unduhan sementara: {err}");
             }
 
+            // Load accounts first: the tray and menu bar list them.
+            accounts::init(app.handle());
+
             // Setup System Tray
             if let Err(e) = tray::create_tray(app.handle()) {
                 eprintln!("Failed to create system tray: {}", e);
@@ -76,60 +88,15 @@ pub fn run() {
 
             // Lock before the first window exists so it opens behind the lock screen.
             applock::init(app.handle());
-            accounts::create_main_window(app.handle())?;
+            accounts::create_startup_windows(app.handle())?;
+            accounts::clean_removed_profiles(app.handle());
 
-            // macOS Menu Bar (Cut, Copy, Paste, Undo, Redo, Select All)
-            #[cfg(target_os = "macos")]
-            {
-                use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
-                let handle = app.handle();
-                let app_menu = Submenu::with_items(
-                    handle,
-                    "WhatsApp",
-                    true,
-                    &[
-                        &PredefinedMenuItem::about(handle, Some("About WhatsApp Desk"), None)?,
-                        &PredefinedMenuItem::separator(handle)?,
-                        &PredefinedMenuItem::hide(handle, Some("Hide WhatsApp"))?,
-                        &PredefinedMenuItem::hide_others(handle, Some("Hide Others"))?,
-                        &PredefinedMenuItem::show_all(handle, Some("Show All"))?,
-                        &PredefinedMenuItem::separator(handle)?,
-                        &PredefinedMenuItem::quit(handle, Some("Quit WhatsApp Desk"))?,
-                    ],
-                )?;
-
-                let edit_menu = Submenu::with_items(
-                    handle,
-                    "Edit",
-                    true,
-                    &[
-                        &PredefinedMenuItem::undo(handle, None)?,
-                        &PredefinedMenuItem::redo(handle, None)?,
-                        &PredefinedMenuItem::separator(handle)?,
-                        &PredefinedMenuItem::cut(handle, None)?,
-                        &PredefinedMenuItem::copy(handle, None)?,
-                        &PredefinedMenuItem::paste(handle, None)?,
-                        &PredefinedMenuItem::select_all(handle, None)?,
-                    ],
-                )?;
-
-                let window_menu = Submenu::with_items(
-                    handle,
-                    "Window",
-                    true,
-                    &[
-                        &PredefinedMenuItem::minimize(handle, None)?,
-                        &PredefinedMenuItem::fullscreen(handle, None)?,
-                        &PredefinedMenuItem::close_window(handle, None)?,
-                    ],
-                )?;
-
-                let menu = Menu::with_items(handle, &[&app_menu, &edit_menu, &window_menu])?;
-                handle.set_menu(menu)?;
-            }
+            // macOS menu bar: app, Edit, and Window with the accounts (Cmd+1…9).
+            menus::install(app.handle())?;
 
             Ok(())
         })
+        .on_menu_event(menus::handle)
         // 4. Window Events: Close-to-Hide behavior (Cmd+W or red button hides instead of quitting)
         .on_window_event(|window, event| {
             let app = window.app_handle();

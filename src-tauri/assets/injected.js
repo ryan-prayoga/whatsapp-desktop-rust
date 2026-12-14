@@ -116,6 +116,7 @@
   }
   window.showFloatingToast = showFloatingToast;
 
+
   // --- 4. Tauri IPC Helper ---
   function invokeBackend(cmd, args, options) {
     args = args || {};
@@ -127,6 +128,13 @@
     }
     console.warn('[Tauri IPC fallback] No global Tauri found yet for command:', cmd);
     return Promise.resolve(null);
+  }
+
+  // Tells the other account windows about a setting changed here.
+  function shareSetting(key, value) {
+    invokeBackend('share_setting', { key: key, value: value }).catch(function(err) {
+      console.warn('Gagal membagikan pengaturan ' + key + ':', err);
+    });
   }
 
   // --- 5. Native Notifications Polyfill ---
@@ -189,16 +197,24 @@
   // --- 7. Privacy Mode (Anti-Intip) ---
   (function() {
     var isPrivacyActive = false;
-    window.togglePrivacyMode = function() {
-      isPrivacyActive = !isPrivacyActive;
-      if (isPrivacyActive) {
-        document.body.classList.add('privacy-mode');
-        showFloatingToast('Mode Privasi: Aktif');
-      } else {
-        document.body.classList.remove('privacy-mode');
-        showFloatingToast('Mode Privasi: Nonaktif');
+    function applyPrivacyClass() {
+      if (document.body) document.body.classList.toggle('privacy-mode', isPrivacyActive);
+      else document.addEventListener('DOMContentLoaded', applyPrivacyClass, { once: true });
+    }
+    // fromSync: the change came from another account window, so apply it
+    // quietly and do not send it back.
+    window.setPrivacyMode = function(value, fromSync) {
+      isPrivacyActive = !!value;
+      applyPrivacyClass();
+      if (!fromSync) {
+        showFloatingToast(isPrivacyActive ? 'Mode Privasi: Aktif' : 'Mode Privasi: Nonaktif');
+        shareSetting('privacy', isPrivacyActive);
       }
+      window.updateModalUI?.();
       return isPrivacyActive;
+    };
+    window.togglePrivacyMode = function() {
+      return window.setPrivacyMode(!isPrivacyActive);
     };
     window.isPrivacyModeActive = function() { return isPrivacyActive; };
   })();
@@ -426,14 +442,21 @@
         mutedMedia.delete(el);
       }
     }
-    window.toggleMuteAudio = function() {
-      isMuted = !isMuted;
+    window.setMuteAudio = function(value, fromSync) {
+      isMuted = !!value;
       if (isMuted) document.querySelectorAll('audio, video').forEach(mute);
       else {
         document.querySelectorAll('audio, video').forEach(restore);
       }
-      showFloatingToast(isMuted ? 'Audio Notifikasi: Dimatikan' : 'Audio Notifikasi: Diaktifkan');
+      if (!fromSync) {
+        showFloatingToast(isMuted ? 'Audio Notifikasi: Dimatikan' : 'Audio Notifikasi: Diaktifkan');
+        shareSetting('mute', isMuted);
+      }
+      window.updateModalUI?.();
       return isMuted;
+    };
+    window.toggleMuteAudio = function() {
+      return window.setMuteAudio(!isMuted);
     };
     window.isAudioMuted = function() { return isMuted; };
 
@@ -552,12 +575,19 @@
       if (!scheduled && enabled) scheduled = setTimeout(sync, 32);
     }
     window.isBadgeActive = () => enabled;
-    window.toggleBadgeNotification = function() {
-      enabled = !enabled;
+    window.setBadgeEnabled = function(value, fromSync) {
+      enabled = !!value;
       try { localStorage.setItem('wa_desk_badge_enabled', String(enabled)); } catch (_) {}
-      showFloatingToast('Indikator Notifikasi: ' + (enabled ? 'Aktif' : 'Nonaktif'));
+      if (!fromSync) {
+        showFloatingToast('Indikator Notifikasi: ' + (enabled ? 'Aktif' : 'Nonaktif'));
+        shareSetting('badge', enabled);
+      }
       sync(true);
+      window.updateModalUI?.();
       return enabled;
+    };
+    window.toggleBadgeNotification = function() {
+      return window.setBadgeEnabled(!enabled);
     };
     window.triggerBadgeCheck = () => sync(true);
 
@@ -737,11 +767,12 @@
     } catch (e) {}
   }
 
-  window.setAppTheme = function(theme) {
+  window.setAppTheme = function(theme, fromSync) {
     if (theme !== 'dark' && theme !== 'light' && theme !== 'system') {
       theme = 'system';
     }
     currentTheme = theme;
+    if (!fromSync) shareSetting('theme', theme);
     try { localStorage.setItem('wa_desk_theme', theme); } catch (e) {}
 
     var isDark = (theme === 'system') ? getSystemIsDark() : (theme === 'dark');
@@ -769,7 +800,7 @@
     }
 
     var label = theme === 'dark' ? 'Mode Gelap' : (theme === 'light' ? 'Mode Terang' : 'Auto (Sistem)');
-    showFloatingToast('Tema: ' + label + ' · Menerapkan...');
+    if (!fromSync) showFloatingToast('Tema: ' + label + ' · Menerapkan...');
 
     // 5. Reload WhatsApp Web cleanly to let Meta StyleX render 100% natively
     setTimeout(function() {
@@ -850,6 +881,37 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initTheme, { once: true });
   else initTheme();
 
+  // --- 12b. Settings Shared by All Accounts ---
+  // Theme, the unread badge, privacy mode and mute follow the account window
+  // where they were last changed. The native layer relays each change here.
+  window.__waDeskApplySetting = function(key, value) {
+    if (key === 'theme') {
+      if (value !== currentTheme) window.setAppTheme(value, true);
+    } else if (key === 'badge') {
+      if (window.isBadgeActive && window.isBadgeActive() !== !!value) window.setBadgeEnabled(value, true);
+    } else if (key === 'privacy') {
+      if (window.isPrivacyModeActive && window.isPrivacyModeActive() !== !!value) window.setPrivacyMode(value, true);
+    } else if (key === 'mute') {
+      if (window.isAudioMuted && window.isAudioMuted() !== !!value) window.setMuteAudio(value, true);
+    }
+  };
+
+  (function loadSharedSettings(attempt) {
+    if (!window.__TAURI__?.core?.invoke && !window.__TAURI_INTERNALS__?.invoke) {
+      if (attempt < 100) setTimeout(function() { loadSharedSettings(attempt + 1); }, 50);
+      return;
+    }
+    invokeBackend('get_shared_settings').then(function(shared) {
+      if (!shared) return;
+      if (shared.theme) window.__waDeskApplySetting('theme', shared.theme);
+      if (typeof shared.badge_enabled === 'boolean') window.__waDeskApplySetting('badge', shared.badge_enabled);
+      window.__waDeskApplySetting('privacy', shared.privacy);
+      window.__waDeskApplySetting('mute', shared.muted);
+    }).catch(function() {
+      if (attempt < 100) setTimeout(function() { loadSharedSettings(attempt + 1); }, 200);
+    });
+  })(0);
+
   // --- 13. AutoStart & Download Directory IPC Helpers ---
   window.isAutoStartActive = false;
   window.checkAutoStartStatus = function() {
@@ -925,7 +987,11 @@
     guide: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" ry="2"></rect><line x1="6" y1="8" x2="6.01" y2="8"></line><line x1="10" y1="8" x2="10.01" y2="8"></line><line x1="14" y1="8" x2="14.01" y2="8"></line><line x1="18" y1="8" x2="18.01" y2="8"></line><line x1="8" y1="12" x2="16" y2="12"></line><line x1="6" y1="16" x2="18" y2="16"></line></svg>',
     info: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>',
     bell: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>',
-    close: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>'
+    close: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>',
+    up: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"></polyline></svg>',
+    down: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>',
+    edit: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path></svg>',
+    trash: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>'
   };
 
   // --- 15. Global Keyboard Shortcuts ---
@@ -1032,6 +1098,7 @@
 
     var shortcuts = [
       { key: modName + ' + ,', desc: 'Buka Pengaturan & Kontrol Aplikasi' },
+      { key: modName + ' + 1 … 9', desc: 'Pindah ke Akun WhatsApp 1–9' },
       { key: modName + ' + Shift + P', desc: 'Mode Privasi (Sensor pesan & media)' },
       { key: modName + ' + Shift + T', desc: 'Pin Jendela (Always on Top)' },
       { key: modName + ' + Shift + M', desc: 'Senyapkan Audio Notifikasi' },
@@ -1216,17 +1283,19 @@
       '</div>' +
 
       '<section class="wa-modal-card" aria-labelledby="wa-accounts-title" style="display:grid;gap:8px;padding:10px 12px;border-radius:8px;border:1px solid;">' +
-      '  <strong id="wa-accounts-title" class="wa-text-primary" style="font-size:12.5px;">Akun WhatsApp</strong>' +
-      '  <div id="wa-account-controls" hidden>' +
-      '    <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;">' +
-      '      <select id="wa-account-picker" class="wa-card-btn" aria-label="Pilih akun" style="min-width:0;padding:6px;border:1px solid;border-radius:6px;font-size:12px;"></select>' +
-      '      <button type="button" id="wa-account-open" class="wa-card-btn" style="padding:6px 9px;border:1px solid;border-radius:6px;font-size:12px;">Buka akun</button>' +
-      '    </div>' +
-      '    <form id="wa-account-form" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-top:8px;">' +
-      '      <input id="wa-account-name" class="wa-card-btn" aria-label="Nama akun baru" placeholder="Nama akun baru" maxlength="40" required style="min-width:0;padding:6px;border:1px solid;border-radius:6px;font-size:12px;">' +
-      '      <button type="submit" id="wa-account-add" class="wa-card-btn" style="padding:6px 9px;border:1px solid;border-radius:6px;font-size:12px;">Tambah akun</button>' +
-      '    </form>' +
+      '  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+      '    <strong id="wa-accounts-title" class="wa-text-primary" style="font-size:12.5px;">Akun WhatsApp</strong>' +
+      '    <button type="button" id="wa-account-show-all" class="wa-card-btn" style="display:none;padding:4px 9px;border:1px solid;border-radius:6px;font-size:11px;cursor:pointer;">Tampilkan semua</button>' +
       '  </div>' +
+      '  <div id="wa-account-list" role="list" aria-labelledby="wa-accounts-title" style="display:grid;gap:4px;"></div>' +
+      '  <form id="wa-account-form" style="display:none;grid-template-columns:minmax(0,1fr) auto;gap:6px;">' +
+      '    <input id="wa-account-name" class="wa-card-btn" aria-label="Nama akun baru" placeholder="Nama akun baru, mis. Kerja" maxlength="40" required style="min-width:0;padding:6px;border:1px solid;border-radius:6px;font-size:12px;">' +
+      '    <button type="submit" id="wa-account-add" class="wa-card-btn" style="padding:6px 9px;border:1px solid;border-radius:6px;font-size:12px;cursor:pointer;">Tambah akun</button>' +
+      '  </form>' +
+      '  <label id="wa-account-start-row" class="wa-text-muted" style="display:none;align-items:center;gap:6px;font-size:11px;cursor:pointer;">' +
+      '    <input type="checkbox" id="wa-account-open-on-start" style="margin:0;">' +
+      '    Buka semua akun di latar saat aplikasi mulai, agar notifikasinya tetap masuk' +
+      '  </label>' +
       '  <span id="wa-account-status" class="wa-text-muted" role="status" style="font-size:11px;">Memuat akun…</span>' +
       '</section>' +
 
@@ -1395,7 +1464,10 @@
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
 
+    var unsubscribeAccounts = null;
     function closeSettings() {
+      if (unsubscribeAccounts) unsubscribeAccounts();
+      clearTimeout(confirmTimer);
       window.removeEventListener('keydown', onKeyClose);
       window.syncModalTheme = null;
       window.updateModalUI = null;
@@ -1588,70 +1660,233 @@
 
     window.updateModalUI();
 
-    const accountControls = modal.querySelector('#wa-account-controls');
-    const accountPicker = modal.querySelector('#wa-account-picker');
-    const accountOpen = modal.querySelector('#wa-account-open');
+    // --- Accounts: list, add, rename, reorder, remove ---
+    const accountList = modal.querySelector('#wa-account-list');
     const accountForm = modal.querySelector('#wa-account-form');
     const accountName = modal.querySelector('#wa-account-name');
     const accountAdd = modal.querySelector('#wa-account-add');
+    const accountShowAll = modal.querySelector('#wa-account-show-all');
+    const accountStartRow = modal.querySelector('#wa-account-start-row');
+    const accountOpenOnStart = modal.querySelector('#wa-account-open-on-start');
     const accountStatus = modal.querySelector('#wa-account-status');
-    let currentAccount;
-    let changingAccount = false;
+    let accountState = null;
+    let accountBusy = false;
+    let editingAccount = null;
+    let confirmingRemove = null;
+    var confirmTimer;
 
-    function syncAccountControls() {
-      accountPicker.disabled = changingAccount;
-      accountName.disabled = changingAccount;
-      accountAdd.disabled = changingAccount;
-      accountOpen.disabled = changingAccount || accountPicker.value === currentAccount;
+    function accountIconButton(icon, label, onClick, disabled) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wa-card-btn';
+      btn.innerHTML = icon;
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      btn.disabled = !!disabled || accountBusy;
+      btn.style.cssText = 'width:26px;height:26px;padding:0;border:1px solid;border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;' +
+        (btn.disabled ? 'opacity:0.4;cursor:default;' : '');
+      btn.onclick = onClick;
+      return btn;
     }
 
-    async function loadAccounts() {
-      const { current, supported, accounts } = await invokeBackend('list_accounts');
-      if (!supported) {
-        accountStatus.textContent = 'Beberapa akun memerlukan macOS 14 atau yang lebih baru, Windows, atau Linux.';
-        return;
-      }
-      accountPicker.replaceChildren();
-      for (const account of accounts) {
-        const isCurrent = account.label === current;
-        const option = document.createElement('option');
-        option.value = String(account.id);
-        option.textContent = isCurrent ? account.name + ' (jendela ini)' : account.name;
-        option.selected = isCurrent;
-        accountPicker.append(option);
-        if (isCurrent) currentAccount = option.value;
-      }
-      accountControls.hidden = false;
+    async function accountAction(action, closeAfter) {
+      if (accountBusy) return;
+      accountBusy = true;
+      renderAccounts();
       accountStatus.textContent = '';
-      syncAccountControls();
-    }
-
-    async function changeAccount(action) {
-      if (changingAccount) return;
-      changingAccount = true;
-      syncAccountControls();
-      accountStatus.textContent = 'Membuka akun…';
       try {
         await action();
-        if (overlay.isConnected) closeSettings();
+        if (closeAfter && overlay.isConnected) closeSettings();
       } catch (error) {
-        try { await loadAccounts(); } catch {}
         accountStatus.textContent = String(error);
       } finally {
-        changingAccount = false;
-        syncAccountControls();
+        accountBusy = false;
+        renderAccounts();
       }
     }
 
-    accountPicker.onchange = syncAccountControls;
-    accountOpen.onclick = function() {
-      changeAccount(() => invokeBackend('open_account', { id: Number(accountPicker.value) }));
+    function accountRow(account, index, count) {
+      const isCurrent = account.label === accountState.current;
+      const row = document.createElement('div');
+      row.setAttribute('role', 'listitem');
+      row.style.cssText = 'display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:30px;';
+
+      const dot = document.createElement('span');
+      dot.setAttribute('aria-hidden', 'true');
+      dot.textContent = (Array.from(account.name.trim())[0] || '?').toUpperCase();
+      dot.style.cssText = 'width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#111b21;background:' + account.color + ';';
+      row.appendChild(dot);
+
+      if (editingAccount === account.id) {
+        const form = document.createElement('form');
+        form.style.cssText = 'grid-column:2 / 4;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;';
+        const input = document.createElement('input');
+        input.className = 'wa-card-btn';
+        input.value = account.name;
+        input.maxLength = 40;
+        input.required = true;
+        input.setAttribute('aria-label', 'Nama baru untuk ' + account.name);
+        input.style.cssText = 'min-width:0;padding:5px 6px;border:1px solid;border-radius:6px;font-size:12px;';
+        const save = document.createElement('button');
+        save.type = 'submit';
+        save.className = 'wa-card-btn';
+        save.textContent = 'Simpan';
+        save.style.cssText = 'padding:4px 8px;border:1px solid;border-radius:6px;font-size:11px;cursor:pointer;';
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'wa-card-btn';
+        cancel.textContent = 'Batal';
+        cancel.style.cssText = save.style.cssText;
+        const stopEditing = function() { editingAccount = null; renderAccounts(); };
+        cancel.onclick = stopEditing;
+        // Esc leaves editing without closing the whole Control Center.
+        input.onkeydown = function(e) {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stopEditing(); }
+        };
+        form.onsubmit = function(e) {
+          e.preventDefault();
+          const name = input.value;
+          accountAction(function() {
+            return window.waDeskAccounts.rename(account.id, name).then(function() { editingAccount = null; });
+          });
+        };
+        form.append(input, save, cancel);
+        row.appendChild(form);
+        setTimeout(function() { input.focus(); input.select(); }, 0);
+        return row;
+      }
+
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.disabled = isCurrent || accountBusy;
+      open.title = isCurrent ? 'Akun di jendela ini' : 'Buka ' + account.name;
+      open.style.cssText = 'min-width:0;display:flex;align-items:center;gap:6px;padding:4px 0;border:none;background:transparent;font:inherit;text-align:left;' +
+        (isCurrent ? 'cursor:default;' : 'cursor:pointer;');
+      const name = document.createElement('span');
+      name.className = 'wa-text-primary';
+      name.textContent = account.name;
+      name.style.cssText = 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' + (isCurrent ? 'font-weight:600;' : '');
+      open.appendChild(name);
+      if (isCurrent) {
+        const tag = document.createElement('span');
+        tag.className = 'wa-text-muted';
+        tag.textContent = 'jendela ini';
+        tag.style.cssText = 'font-size:10.5px;white-space:nowrap;';
+        open.appendChild(tag);
+      }
+      if (account.unread && !isCurrent) {
+        const unread = document.createElement('span');
+        unread.textContent = account.unread > 99 ? '99+' : String(account.unread);
+        unread.setAttribute('aria-label', account.unread + ' pesan belum dibaca');
+        unread.style.cssText = 'min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:#25d366;color:#111b21;font-size:10.5px;font-weight:700;line-height:18px;text-align:center;';
+        open.appendChild(unread);
+      }
+      if (index < 9) {
+        const keys = document.createElement('kbd');
+        keys.className = 'wa-text-muted';
+        keys.textContent = (isMac ? '⌘' : 'Ctrl+') + (index + 1);
+        keys.style.cssText = 'margin-left:auto;padding-left:6px;font:10.5px ui-monospace,SFMono-Regular,Menlo,monospace;';
+        open.appendChild(keys);
+      }
+      open.onclick = function() {
+        accountAction(function() { return window.waDeskAccounts.open(account.id); }, true);
+      };
+      row.appendChild(open);
+
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:3px;';
+      actions.append(
+        accountIconButton(ICONS.up, 'Naikkan ' + account.name, function() {
+          accountAction(function() { return window.waDeskAccounts.move(account.id, -1); });
+        }, index === 0),
+        accountIconButton(ICONS.down, 'Turunkan ' + account.name, function() {
+          accountAction(function() { return window.waDeskAccounts.move(account.id, 1); });
+        }, index === count - 1),
+        accountIconButton(ICONS.edit, 'Ganti nama ' + account.name, function() {
+          editingAccount = account.id;
+          confirmingRemove = null;
+          renderAccounts();
+        })
+      );
+      if (account.id !== 0) {
+        const confirming = confirmingRemove === account.id;
+        const remove = accountIconButton(confirming ? '<span style="font-size:10.5px;font-weight:600;padding:0 6px;">Hapus?</span>' : ICONS.trash,
+          confirming ? 'Klik lagi untuk menghapus ' + account.name : 'Hapus ' + account.name, function() {
+            if (confirmingRemove !== account.id) {
+              confirmingRemove = account.id;
+              accountStatus.textContent = 'Klik "Hapus?" sekali lagi untuk menghapus ' + account.name +
+                '. Jendelanya ditutup dan sesi login-nya dihapus dari perangkat ini.';
+              clearTimeout(confirmTimer);
+              confirmTimer = setTimeout(function() {
+                if (confirmingRemove === account.id) { confirmingRemove = null; accountStatus.textContent = ''; renderAccounts(); }
+              }, 5000);
+              renderAccounts();
+              return;
+            }
+            confirmingRemove = null;
+            accountAction(function() {
+              return window.waDeskAccounts.remove(account.id).then(function() {
+                accountStatus.textContent = account.name + ' dihapus.';
+              });
+            });
+          });
+        if (confirming) {
+          // Outside .wa-card-btn, so the theme pass does not repaint it.
+          remove.className = '';
+          remove.style.width = 'auto';
+          remove.style.background = 'rgba(255,82,82,0.12)';
+          remove.style.color = '#ff5252';
+          remove.style.borderColor = '#ff5252';
+        }
+        actions.appendChild(remove);
+      }
+      row.appendChild(actions);
+      return row;
+    }
+
+    function renderAccounts() {
+      if (!overlay.isConnected || !accountState) return;
+      const usable = accountState.supported && !accountState.error;
+      accountList.replaceChildren();
+      accountState.accounts.forEach(function(account, index) {
+        accountList.appendChild(accountRow(account, index, accountState.accounts.length));
+      });
+      accountForm.style.display = usable ? 'grid' : 'none';
+      accountName.disabled = accountBusy;
+      accountAdd.disabled = accountBusy;
+      accountShowAll.style.display = accountState.accounts.length > 1 ? '' : 'none';
+      accountShowAll.disabled = accountBusy;
+      accountStartRow.style.display = usable && accountState.accounts.length > 1 ? 'flex' : 'none';
+      accountOpenOnStart.checked = accountState.open_on_start;
+      accountOpenOnStart.disabled = accountBusy;
+      if (!accountState.supported) {
+        accountStatus.textContent = 'Beberapa akun memerlukan macOS 14 atau yang lebih baru, Windows, atau Linux.';
+      } else if (accountState.error) {
+        accountStatus.textContent = accountState.error;
+      } else if (accountStatus.textContent === 'Memuat akun…') {
+        accountStatus.textContent = accountState.accounts.length > 1 ? '' : 'Tambahkan akun lain, lalu pindai QR-nya di jendela baru.';
+      }
+      window.updateModalUI?.();
+    }
+
+    accountShowAll.onclick = function() {
+      accountAction(function() { return window.waDeskAccounts.showAll(); });
+    };
+    accountOpenOnStart.onchange = function() {
+      const enabled = accountOpenOnStart.checked;
+      accountAction(function() { return window.waDeskAccounts.setOpenOnStart(enabled); });
     };
     accountForm.onsubmit = function(event) {
       event.preventDefault();
-      changeAccount(() => invokeBackend('add_account', { name: accountName.value }));
+      const name = accountName.value;
+      accountStatus.textContent = 'Membuka akun baru…';
+      accountAction(function() { return window.waDeskAccounts.add(name); }, true);
     };
-    loadAccounts().catch(error => { accountStatus.textContent = String(error); });
+    unsubscribeAccounts = window.waDeskAccounts.subscribe(function(next) {
+      accountState = next;
+      renderAccounts();
+    });
+    window.waDeskAccounts.refresh().catch(function(error) { accountStatus.textContent = String(error); });
 
     // Theme Segmented Control Events
     document.getElementById('wa-theme-btn-dark').onclick = function() {
@@ -1915,6 +2150,301 @@
 
     setInterval(inject, 1500);
     document.addEventListener('DOMContentLoaded', inject);
+  })();
+
+  // --- 18c. Accounts: Marker, Switcher & Shortcuts ---
+  // Each account has its own window. A colour strip and a lettered button in
+  // WhatsApp's rail tell them apart; the button opens a quick switcher.
+  (function() {
+    if (window.waDeskAccounts) return;
+    let state = null, loading = null, again = false;
+    const listeners = new Set();
+    const modKey = isMac ? 'Cmd' : 'Ctrl';
+
+    function multiple() {
+      return !!(state && state.supported && state.accounts.length > 1);
+    }
+
+    function current() {
+      return state && state.accounts.find(function(account) { return account.label === state.current; });
+    }
+
+    function initial(name) {
+      return (Array.from((name || '?').trim())[0] || '?').toUpperCase();
+    }
+
+    function dark() {
+      return currentTheme === 'system'
+        ? !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        : currentTheme === 'dark';
+    }
+
+    function emit() {
+      render();
+      listeners.forEach(function(listener) {
+        try { listener(state); } catch (err) { console.warn('Akun:', err); }
+      });
+    }
+
+    // Coalesces bursts (unread counts can move several times a second).
+    function refresh() {
+      if (loading) { again = true; return loading; }
+      loading = invokeBackend('list_accounts').then(function(next) {
+        if (next) { state = next; emit(); }
+        return state;
+      }).finally(function() {
+        loading = null;
+        if (again) { again = false; refresh(); }
+      });
+      return loading;
+    }
+
+    function call(cmd, args) {
+      return invokeBackend(cmd, args).finally(refresh);
+    }
+
+    window.__waDeskAccountsChanged = function() { refresh().catch(function() {}); };
+    window.waDeskAccounts = {
+      get state() { return state; },
+      refresh: refresh,
+      subscribe: function(listener) {
+        listeners.add(listener);
+        if (state) listener(state);
+        return function() { listeners.delete(listener); };
+      },
+      open: function(id) { return call('open_account', { id: id }); },
+      openAt: function(index) { return call('open_account_at', { index: index }); },
+      showAll: function() { return call('show_all_accounts'); },
+      add: function(name) { return call('add_account', { name: name }); },
+      rename: function(id, name) { return call('rename_account', { id: id, name: name }); },
+      move: function(id, offset) { return call('move_account', { id: id, offset: offset }); },
+      remove: function(id) { return call('remove_account', { id: id }); },
+      setOpenOnStart: function(enabled) { return call('set_open_on_start', { enabled: enabled }); },
+    };
+
+    // A thin strip in the account's colour along the top edge.
+    function renderStrip() {
+      let strip = document.getElementById('wa-account-strip');
+      const account = multiple() && current();
+      if (!account) { strip?.remove(); return; }
+      if (!strip) {
+        strip = document.createElement('div');
+        strip.id = 'wa-account-strip';
+        strip.setAttribute('aria-hidden', 'true');
+        strip.style.cssText = 'position:fixed;top:0;left:0;right:0;height:3px;z-index:2147483000;pointer-events:none;';
+      }
+      strip.style.background = account.color;
+      if (!strip.isConnected && document.body) document.body.appendChild(strip);
+    }
+
+    function otherUnread() {
+      return state.accounts.reduce(function(sum, account) {
+        return account.label === state.current ? sum : sum + (account.unread || 0);
+      }, 0);
+    }
+
+    // A lettered circle in WhatsApp's rail, right after its own tabs.
+    function renderRail() {
+      let item = document.getElementById('wa-rail-account-item');
+      const account = multiple() && current();
+      const lockItem = document.getElementById('wa-rail-lock-item');
+      if (!account || !lockItem) { if (!account) { item?.remove(); closePopover(); } return; }
+      if (!item) {
+        item = document.createElement('div');
+        item.id = 'wa-rail-account-item';
+        item.style.cssText = 'display:flex;justify-content:center;align-items:center;padding:4px 0;';
+        const btn = document.createElement('button');
+        btn.id = 'wa-rail-account';
+        btn.type = 'button';
+        btn.setAttribute('aria-haspopup', 'menu');
+        btn.style.cssText = 'position:relative;width:32px;height:32px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0;' +
+          'display:flex;align-items:center;justify-content:center;font:700 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#111b21;' +
+          'transition:transform 0.12s ease,box-shadow 0.12s ease;';
+        btn.innerHTML = '<span id="wa-rail-account-initial"></span>' +
+          '<span id="wa-rail-account-unread" style="position:absolute;top:-5px;right:-7px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;' +
+          'background:#25d366;color:#111b21;font-size:10px;line-height:16px;font-weight:700;text-align:center;display:none;"></span>';
+        btn.onmouseenter = function() { btn.style.transform = 'scale(1.06)'; };
+        btn.onmouseleave = function() { btn.style.transform = ''; };
+        btn.onclick = function(e) {
+          e.preventDefault();
+          e.stopPropagation();
+          togglePopover(btn);
+        };
+        item.appendChild(btn);
+      }
+      // The lock module may move its item; keep the switcher right before it.
+      if (item.nextElementSibling !== lockItem) lockItem.before(item);
+      const btn = item.firstElementChild;
+      btn.style.background = account.color;
+      btn.style.boxShadow = '0 0 0 2px ' + (dark() ? '#111b21' : '#ffffff');
+      btn.querySelector('#wa-rail-account-initial').textContent = initial(account.name);
+      const unread = otherUnread();
+      const badge = btn.querySelector('#wa-rail-account-unread');
+      badge.style.display = unread ? 'block' : 'none';
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+      const label = 'Akun: ' + account.name + '. Ganti akun (' + modKey + '+1…9)' +
+        (unread ? '. ' + unread + ' pesan belum dibaca di akun lain' : '');
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+    }
+
+    let popover = null, popoverAnchor = null;
+    function closePopover() {
+      if (!popover) return;
+      popover.remove();
+      popover = null;
+      popoverAnchor?.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('mousedown', onOutside, true);
+      window.removeEventListener('keydown', onPopoverKey, true);
+      window.removeEventListener('blur', closePopover);
+    }
+    function onOutside(e) {
+      if (popover && !popover.contains(e.target) && !popoverAnchor?.contains(e.target)) closePopover();
+    }
+    function onPopoverKey(e) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closePopover();
+      popoverAnchor?.focus();
+    }
+
+    function renderPopover() {
+      if (!popover || !multiple()) return closePopover();
+      const isDark = dark();
+      const text = isDark ? '#e9edef' : '#111b21';
+      const muted = isDark ? '#8696a0' : '#667781';
+      const hover = isDark ? '#2a3942' : '#f0f2f5';
+      popover.style.background = isDark ? '#233138' : '#ffffff';
+      popover.style.color = text;
+      popover.style.borderColor = isDark ? '#2a3942' : '#e9edef';
+      popover.replaceChildren();
+
+      const heading = document.createElement('div');
+      heading.textContent = 'Akun WhatsApp';
+      heading.style.cssText = 'padding:6px 10px 4px;font-size:11px;font-weight:600;letter-spacing:0.02em;color:' + muted + ';';
+      popover.appendChild(heading);
+
+      state.accounts.forEach(function(account, index) {
+        const isCurrent = account.label === state.current;
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.setAttribute('role', 'menuitemradio');
+        row.setAttribute('aria-checked', String(isCurrent));
+        row.style.cssText = 'display:grid;grid-template-columns:22px minmax(0,1fr) auto auto;align-items:center;gap:8px;width:100%;padding:7px 10px;border:none;border-radius:6px;' +
+          'background:transparent;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer;';
+        row.onmouseenter = function() { row.style.background = hover; };
+        row.onmouseleave = function() { row.style.background = 'transparent'; };
+        row.onfocus = row.onmouseenter;
+        row.onblur = row.onmouseleave;
+
+        const dot = document.createElement('span');
+        dot.textContent = initial(account.name);
+        dot.style.cssText = 'width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#111b21;background:' + account.color + ';' +
+          (isCurrent ? 'box-shadow:0 0 0 2px ' + account.color + '66;' : '');
+        const name = document.createElement('span');
+        name.textContent = account.name;
+        name.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' + (isCurrent ? 'font-weight:600;' : '');
+        const info = document.createElement('span');
+        if (isCurrent) {
+          info.textContent = 'Jendela ini';
+          info.style.cssText = 'font-size:10.5px;color:' + muted + ';';
+        } else if (account.unread) {
+          info.textContent = account.unread > 99 ? '99+' : String(account.unread);
+          info.setAttribute('aria-label', account.unread + ' pesan belum dibaca');
+          info.style.cssText = 'min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:#25d366;color:#111b21;font-size:10.5px;font-weight:700;line-height:18px;text-align:center;';
+        }
+        const keys = document.createElement('kbd');
+        keys.textContent = index < 9 ? (isMac ? '⌘' : 'Ctrl+') + (index + 1) : '';
+        keys.style.cssText = 'font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:' + muted + ';';
+        row.append(dot, name, info, keys);
+        row.onclick = function() {
+          closePopover();
+          if (!isCurrent) window.waDeskAccounts.open(account.id).catch(function(err) { showFloatingToast(String(err)); });
+        };
+        popover.appendChild(row);
+      });
+
+      const divider = document.createElement('div');
+      divider.style.cssText = 'height:1px;margin:4px 6px;background:' + (isDark ? '#2a3942' : '#e9edef') + ';';
+      popover.appendChild(divider);
+      [
+        ['Tampilkan semua akun', function() { window.waDeskAccounts.showAll().catch(function(err) { showFloatingToast(String(err)); }); }],
+        ['Kelola akun…', function() { window.showSettingsModal(true); }],
+      ].forEach(function(action) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('role', 'menuitem');
+        btn.textContent = action[0];
+        btn.style.cssText = 'display:block;width:100%;padding:7px 10px;border:none;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12.5px;text-align:left;cursor:pointer;';
+        btn.onmouseenter = function() { btn.style.background = hover; };
+        btn.onmouseleave = function() { btn.style.background = 'transparent'; };
+        btn.onfocus = btn.onmouseenter;
+        btn.onblur = btn.onmouseleave;
+        btn.onclick = function() { closePopover(); action[1](); };
+        popover.appendChild(btn);
+      });
+      place();
+    }
+
+    function place() {
+      if (!popover || !popoverAnchor) return;
+      const box = popoverAnchor.getBoundingClientRect();
+      const height = popover.offsetHeight;
+      popover.style.left = Math.round(box.right + 10) + 'px';
+      popover.style.top = Math.round(Math.max(8, Math.min(box.top - 8, window.innerHeight - height - 8))) + 'px';
+    }
+
+    function togglePopover(anchor) {
+      if (popover) return closePopover();
+      popoverAnchor = anchor;
+      popover = document.createElement('div');
+      popover.id = 'wa-account-popover';
+      popover.setAttribute('role', 'menu');
+      popover.setAttribute('aria-label', 'Ganti akun WhatsApp');
+      popover.style.cssText = 'position:fixed;z-index:9999998;width:260px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;box-sizing:border-box;padding:4px;' +
+        'border:1px solid;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,0.35);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;animation:waFadeIn 0.12s ease;';
+      document.body.appendChild(popover);
+      anchor.setAttribute('aria-expanded', 'true');
+      renderPopover();
+      popover.querySelector('[aria-checked="true"]')?.focus();
+      document.addEventListener('mousedown', onOutside, true);
+      window.addEventListener('keydown', onPopoverKey, true);
+      window.addEventListener('blur', closePopover);
+      refresh().catch(function() {});
+    }
+
+    function render() {
+      renderStrip();
+      renderRail();
+      renderPopover();
+    }
+
+    // Cmd/Ctrl+1…9 opens the account at that place in the list. With one
+    // account the keys stay with WhatsApp.
+    window.addEventListener('keydown', function(e) {
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      const digit = /^Digit([1-9])$/.exec(e.code || '');
+      if (!mod || e.shiftKey || e.altKey || !digit || !multiple()) return;
+      e.preventDefault();
+      window.waDeskAccounts.openAt(Number(digit[1]) - 1).catch(function(err) { showFloatingToast(String(err)); });
+    });
+
+    // The rail is rebuilt by WhatsApp and the lock item appears late, so
+    // re-place the button regularly (cheap: no work when already in place).
+    setInterval(function() { if (state) renderRail(); }, 1500);
+    window.addEventListener('resize', place);
+    document.addEventListener('DOMContentLoaded', render);
+
+    (function load(attempt) {
+      if (!window.__TAURI__?.core?.invoke && !window.__TAURI_INTERNALS__?.invoke) {
+        if (attempt < 100) setTimeout(function() { load(attempt + 1); }, 50);
+        return;
+      }
+      refresh().catch(function() {
+        if (attempt < 100) setTimeout(function() { load(attempt + 1); }, 200);
+      });
+    })(0);
   })();
 
   // --- 18. Inject Settings Button into WhatsApp Header ---

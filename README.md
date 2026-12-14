@@ -25,7 +25,12 @@ Setelah memasang dependensi, jalankan `pnpm test` dan `cargo test --locked --man
 
 ## ✨ Fitur Utama
 
-- **Beberapa Akun:** Buka **Pusat Kontrol** dengan `Cmd/Ctrl + ,` atau pilih **Akun WhatsApp…** di tray. Masukkan nama seperti *Kerja*, pilih **Tambah akun**, lalu pindai QR di jendela baru. Pilih akun yang tersimpan dan klik **Buka akun** untuk kembali ke sesinya. Setiap akun punya jendela sendiri. Setelah aplikasi diluncurkan ulang, buka kembali akun tambahan dari daftar. Fitur ini tersedia di Windows, Linux, dan macOS 14 ke atas.
+- **Beberapa Akun:** Buka **Pusat Kontrol** (`Cmd/Ctrl + ,`) atau pilih **Kelola Akun…** di tray, masukkan nama seperti *Kerja*, pilih **Tambah akun**, lalu pindai QR di jendela baru. Setiap akun punya jendela dan sesi login sendiri, ditandai garis warna di tepi atas, tombol berinisial di bilah kiri WhatsApp, dan namanya di judul jendela.
+  - **Pindah akun:** `Cmd/Ctrl + 1…9`, klik tombol berinisial di bilah kiri, menu **Window** (macOS), atau daftar akun di tray. Jumlah pesan belum dibaca tampil per akun di tray, di tombol akun, dan di Pusat Kontrol; badge Dock menjumlahkan semua akun.
+  - **Kelola:** ganti nama, ubah urutan (menentukan shortcut), dan hapus akun dari Pusat Kontrol. Menghapus akun menutup jendelanya dan menghapus sesi login-nya dari perangkat. Akun utama tidak bisa dihapus.
+  - **Saat aplikasi dibuka**, akun tambahan ikut dibuka di latar agar notifikasinya tetap masuk (bisa dimatikan di Pusat Kontrol). Notifikasi menyebut nama akunnya.
+  - Tema, indikator jumlah belum dibaca, Mode Privasi, dan senyap audio berlaku untuk semua akun sekaligus.
+  - Tersedia di Windows, Linux, dan macOS 14 ke atas.
 - **Sesi Login Persisten:** Kredensial dan sesi WhatsApp Web tersimpan rapi di direktori profil lokal pengguna.
 - **Mode Privasi (Anti-Intip):** Tekan `Cmd/Ctrl + Shift + P` untuk menyamarkan (*blur*) pesan, gambar, dan nama kontak di tempat umum. Arahkan mouse ke pesan untuk membacanya.
 - **Kunci Aplikasi dengan Touch ID (macOS):** Aktifkan **Kunci Aplikasi** di Pusat Kontrol (`Cmd + ,`). Aplikasi terkunci saat dibuka, saat jendela ditutup ke tray, setelah tidak dipakai selama durasi pilihan (1, 5, 15, 30 menit, 1 jam, atau tidak pernah; bawaan 5 menit), atau saat menekan ikon gembok di sidebar WhatsApp, `Cmd + Shift + L`, atau **Kunci Sekarang** di tray. Buka dengan Touch ID, atau kata sandi Mac jika Touch ID tidak tersedia. Mengaktifkan dan mematikan kunci juga meminta autentikasi. Selama terkunci, notifikasi hanya menampilkan "Pesan baru" tanpa nama pengirim atau isi pesan.
