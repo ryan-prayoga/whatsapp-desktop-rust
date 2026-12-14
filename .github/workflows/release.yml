@@ -103,9 +103,8 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'WhatsApp Desk ${{ github.ref_name }} (macOS, Windows, Linux)'
           releaseBody: |
-            - Tombol akun di bilah kiri WhatsApp dan tombol kunci kini sejajar dengan ikon WhatsApp.
-            - Garis warna di tepi atas jendela dihapus; akun ditandai tombol berinisial di bilah kiri dan namanya di judul jendela.
-            - Rilis macOS tetap terbit tanpa sertifikat Developer ID (tanpa tanda tangan, seperti v0.2.9).
+            - macOS: klik notifikasi membuka jendela akun yang menerima pesan dan langsung ke chat pengirimnya.
+            - Notifikasi di halaman kini mendukung onclick, click listener, dan close() seperti API aslinya.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
