@@ -5,6 +5,12 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 #[tauri::command]
 pub fn send_notification(window: WebviewWindow, title: String, body: String) -> Result<(), String> {
     use tauri_plugin_notification::NotificationExt;
+    // A locked app must not reveal senders or message text in banners.
+    let (title, body) = if window.state::<crate::applock::AppLock>().is_locked() {
+        (String::new(), "Pesan baru".to_owned())
+    } else {
+        (title, body)
+    };
     let title = if title.trim().is_empty() {
         "WhatsApp Desk"
     } else {

@@ -236,12 +236,11 @@ fn create_window(
         .resizable(true)
         .devtools(true)
         .user_agent(&user_agent)
-        .on_page_load(|window, payload| {
-            if payload.event() == tauri::webview::PageLoadEvent::Started {
-                window
-                    .state::<crate::downloads::Downloads>()
-                    .cancel_window(window.label());
-            }
+        .on_page_load(|window, payload| match payload.event() {
+            tauri::webview::PageLoadEvent::Started => window
+                .state::<crate::downloads::Downloads>()
+                .cancel_window(window.label()),
+            tauri::webview::PageLoadEvent::Finished => crate::applock::sync_window(&window),
         })
         .initialization_script(include_str!("../assets/injected.js"));
     if id == 0 {

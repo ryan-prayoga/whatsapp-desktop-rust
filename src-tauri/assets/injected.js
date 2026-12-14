@@ -228,6 +228,147 @@
     window.isAlwaysOnTopActive = function() { return isPinned; };
   })();
 
+  // --- 8b. App Lock (Touch ID) ---
+  // The native layer owns the lock state and authentication. This page only
+  // draws the lock screen and asks the native layer to open it.
+  (function() {
+    let state = { available: false, enabled: false, locked: false };
+    let screen, pending = false;
+    const ICON_LOCK = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>';
+    const ICON_FINGERPRINT = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path><path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path><path d="M2 12a10 10 0 0 1 18-6"></path><path d="M2 16h.01"></path><path d="M21.8 16c.2-2 .131-5.354 0-6"></path><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"></path><path d="M8.65 22c.21-.66.45-1.32.57-2"></path><path d="M9 6.8a6 6 0 0 1 9 5.2v2"></path></svg>';
+
+    function isDark() {
+      return currentTheme === 'system'
+        ? !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        : currentTheme === 'dark';
+    }
+
+    function setBodyInert(value) {
+      if (document.body) document.body.inert = value;
+    }
+
+    function setMessage(text) {
+      const message = screen && screen.querySelector('#wa-lock-message');
+      if (message) message.textContent = text || '';
+    }
+
+    function setPending(value) {
+      pending = value;
+      const button = screen && screen.querySelector('#wa-lock-unlock');
+      if (!button) return;
+      button.disabled = value;
+      button.style.opacity = value ? '0.6' : '1';
+      button.lastChild.textContent = value ? ' Menunggu Touch ID…' : ' Buka dengan Touch ID';
+    }
+
+    function buildScreen() {
+      const dark = isDark();
+      const accent = dark ? '#00a884' : '#008069';
+      screen = document.createElement('div');
+      screen.id = 'wa-app-lock';
+      screen.setAttribute('role', 'dialog');
+      screen.setAttribute('aria-modal', 'true');
+      screen.setAttribute('aria-labelledby', 'wa-lock-title');
+      screen.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;' +
+        'background:' + (dark ? '#0b141a' : '#f0f2f5') + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none;';
+      screen.innerHTML = '' +
+        '<div style="display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;max-width:320px;padding:24px;">' +
+        '  <div style="width:72px;height:72px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:' + (dark ? 'rgba(0,168,132,0.15)' : 'rgba(0,128,105,0.12)') + ';color:' + accent + ';">' + ICON_LOCK + '</div>' +
+        '  <h1 id="wa-lock-title" style="margin:0;font-size:20px;font-weight:600;color:' + (dark ? '#e9edef' : '#111b21') + ';">WhatsApp Desk Terkunci</h1>' +
+        '  <p style="margin:0;font-size:13px;line-height:1.5;color:#8696a0;">Gunakan Touch ID atau kata sandi Mac untuk membuka aplikasi.</p>' +
+        '  <button id="wa-lock-unlock" type="button" style="margin-top:6px;display:flex;align-items:center;gap:8px;padding:10px 20px;border:none;border-radius:20px;background:' + accent + ';color:' + (dark ? '#111b21' : '#ffffff') + ';font-size:13px;font-weight:600;cursor:pointer;">' + ICON_FINGERPRINT + '<span> Buka dengan Touch ID</span></button>' +
+        '  <span style="font-size:11px;color:#8696a0;">atau tekan Enter</span>' +
+        '  <p id="wa-lock-message" role="status" style="margin:0;min-height:16px;font-size:12px;color:#ff5252;"></p>' +
+        '</div>';
+      screen.querySelector('#wa-lock-unlock').onclick = unlock;
+    }
+
+    function render() {
+      if (state.locked) {
+        if (!screen) buildScreen();
+        // Outside <body>, so inert on <body> cannot reach the lock screen.
+        if (!screen.isConnected) document.documentElement.appendChild(screen);
+        setBodyInert(true);
+        if (document.activeElement && document.activeElement !== document.body) {
+          document.activeElement.blur?.();
+        }
+        screen.querySelector('#wa-lock-unlock').focus({ preventScroll: true });
+      } else if (screen) {
+        screen.remove();
+        screen = null;
+        setBodyInert(false);
+      }
+    }
+
+    function unlock() {
+      if (pending || !state.locked) return;
+      setPending(true);
+      setMessage('');
+      invokeBackend('unlock_app').then(function(opened) {
+        if (!opened) setMessage('Dibatalkan. Coba lagi.');
+      }).catch(function(err) {
+        setMessage(String(err || 'Gagal membuka kunci.'));
+      }).finally(function() {
+        setPending(false);
+      });
+    }
+
+    window.__waDeskApplyLock = function(next) {
+      if (!next || typeof next !== 'object') return;
+      state = { available: !!next.available, enabled: !!next.enabled, locked: !!next.locked };
+      render();
+      window.updateModalUI?.();
+    };
+    window.getAppLockState = function() { return state; };
+
+    window.lockAppNow = function() {
+      if (!state.enabled) {
+        showFloatingToast('Aktifkan Kunci Aplikasi terlebih dahulu');
+        return Promise.resolve(state);
+      }
+      return invokeBackend('lock_app').then(window.__waDeskApplyLock)
+        .catch(function(err) { showFloatingToast('Gagal mengunci: ' + err); });
+    };
+
+    window.toggleAppLock = function() {
+      if (!state.available) {
+        showFloatingToast('Touch ID / kata sandi Mac tidak tersedia');
+        return Promise.resolve(state);
+      }
+      const enable = !state.enabled;
+      return invokeBackend('set_app_lock', { enabled: enable }).then(function(next) {
+        window.__waDeskApplyLock(next);
+        if (next && !!next.enabled === enable) {
+          showFloatingToast(enable ? 'Kunci Aplikasi: Aktif' : 'Kunci Aplikasi: Nonaktif');
+        } else {
+          showFloatingToast('Dibatalkan');
+        }
+      }).catch(function(err) { showFloatingToast('Gagal mengubah kunci: ' + err); });
+    };
+
+    // While locked, no key reaches WhatsApp or the shortcuts below. Combos
+    // with modifiers keep their default so native menu items (Cmd+Q) work.
+    window.addEventListener('keydown', function(e) {
+      if (!state.locked) return;
+      e.stopImmediatePropagation();
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      if (e.key === 'Enter' || e.key === ' ') unlock();
+    }, true);
+
+    document.addEventListener('DOMContentLoaded', render);
+
+    (function refresh(attempt) {
+      if (!window.__TAURI__?.core?.invoke && !window.__TAURI_INTERNALS__?.invoke) {
+        if (attempt < 100) setTimeout(function() { refresh(attempt + 1); }, 50);
+        return;
+      }
+      invokeBackend('get_app_lock').then(window.__waDeskApplyLock).catch(function() {
+        if (attempt < 100) setTimeout(function() { refresh(attempt + 1); }, 200);
+      });
+    })(0);
+  })();
+
   // --- 9. Mute Audio ---
   (function() {
     var isMuted = false;
@@ -791,6 +932,9 @@
             console.error('Buka folder error:', err);
             showFloatingToast('Gagal membuka folder: ' + err);
           });
+      } else if (k === 'L') {
+        e.preventDefault();
+        window.lockAppNow();
       } else if (k === 'R') {
         e.preventDefault();
         showFloatingToast('Memuat ulang chat...');
@@ -850,6 +994,7 @@
       { key: modName + ' + Shift + M', desc: 'Senyapkan Audio Notifikasi' },
       { key: modName + ' + Shift + N', desc: 'Toggle Jumlah belum dibaca di Dock' },
       { key: modName + ' + Shift + S', desc: 'Toggle Buka saat Komputer Nyala' },
+      { key: modName + ' + Shift + L', desc: 'Kunci Aplikasi Sekarang (buka dengan Touch ID)' },
       { key: modName + ' + Shift + D', desc: 'Buka Folder Unduhan Berkas' },
       { key: modName + ' + R  /  F5', desc: 'Muat Ulang Tampilan Chat' },
       { key: modName + ' +  +  /  -', desc: 'Perbesar / Perkecil Ukuran Tampilan' },
@@ -1138,6 +1283,22 @@
       '      <button id="wa-action-toggle-auto" class="wa-card-btn" style="padding:4px 12px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border-width:1px;border-style:solid;">Toggle</button>' +
       '    </div>' +
       '  </div>' +
+
+      // Card 6: Kunci Aplikasi (Touch ID)
+      '  <div class="wa-modal-card" style="grid-column:1 / -1;padding:10px 12px;border-radius:8px;border-width:1px;border-style:solid;display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+      '    <div>' +
+      '      <div style="display:flex;align-items:center;gap:6px;">' +
+      '        <span class="wa-icon-accent"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></span>' +
+      '        <strong class="wa-text-primary" style="font-size:12.5px;">Kunci Aplikasi</strong>' +
+      '        <span id="wa-badge-lock" style="font-size:10px;padding:2px 6px;border-radius:4px;font-weight:600;">...</span>' +
+      '      </div>' +
+      '      <div id="wa-lock-desc" class="wa-text-muted" style="font-size:11px;margin-top:2px;">Buka dengan Touch ID. Terkunci saat aplikasi dibuka, jendela ditutup, atau 5 menit tidak dipakai.</div>' +
+      '    </div>' +
+      '    <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
+      '      <button id="wa-action-lock-now" class="wa-card-btn" style="padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border-width:1px;border-style:solid;">Kunci (' + modName + '+Shift+L)</button>' +
+      '      <button id="wa-action-toggle-lock" class="wa-card-btn" style="padding:4px 12px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border-width:1px;border-style:solid;">Toggle</button>' +
+      '    </div>' +
+      '  </div>' +
       '</div>' +
 
       // Section 3: Folder Simpan Unduhan Chat
@@ -1324,6 +1485,24 @@
         btnAuto.textContent = autoActive ? 'Matikan' : 'Aktifkan';
       }
 
+      var lockState = window.getAppLockState ? window.getAppLockState() : { available: false, enabled: false };
+      var badgeLock = document.getElementById('wa-badge-lock');
+      var btnLock = document.getElementById('wa-action-toggle-lock');
+      var btnLockNow = document.getElementById('wa-action-lock-now');
+      if (badgeLock && btnLock && btnLockNow) {
+        badgeLock.textContent = !lockState.available ? 'Tidak tersedia' : (lockState.enabled ? 'Aktif' : 'Nonaktif');
+        badgeLock.style.background = lockState.enabled ? (isThemeDark ? 'rgba(0,168,132,0.15)' : 'rgba(0,128,105,0.15)') : 'rgba(255,255,255,0.06)';
+        badgeLock.style.color = lockState.enabled ? accent : '#8696a0';
+        btnLock.textContent = lockState.enabled ? 'Matikan' : 'Aktifkan';
+        btnLock.disabled = !lockState.available;
+        btnLockNow.style.display = lockState.enabled ? '' : 'none';
+        if (!lockState.available) {
+          document.getElementById('wa-lock-desc').textContent = isMac
+            ? 'Touch ID atau kata sandi Mac belum diatur di perangkat ini.'
+            : 'Saat ini hanya tersedia di macOS.';
+        }
+      }
+
       var badgeActive = window.isBadgeActive ? window.isBadgeActive() : true;
       var badgeDots = document.getElementById('wa-badge-dots');
       var btnDots = document.getElementById('wa-action-toggle-dots');
@@ -1460,7 +1639,13 @@
     document.getElementById('wa-action-toggle-auto').onclick = function() {
       window.toggleAutoStart().then(() => window.updateModalUI?.());
     };
-
+    document.getElementById('wa-action-toggle-lock').onclick = function() {
+      window.toggleAppLock();
+    };
+    document.getElementById('wa-action-lock-now').onclick = function() {
+      closeSettings();
+      window.lockAppNow();
+    };
 
     // Folder Actions
     document.getElementById('wa-btn-change-folder').onclick = function() {

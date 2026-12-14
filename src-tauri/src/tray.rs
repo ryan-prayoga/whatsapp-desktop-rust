@@ -24,6 +24,13 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         true,
         Some("CmdOrCtrl+Shift+M"),
     )?;
+    let lock_i = MenuItem::with_id(
+        app,
+        "lock",
+        "Kunci Sekarang",
+        true,
+        Some("CmdOrCtrl+Shift+L"),
+    )?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let download_i = MenuItem::with_id(
         app,
@@ -51,6 +58,7 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             &pin_i,
             &privacy_i,
             &mute_i,
+            &lock_i,
             &sep2,
             &download_i,
             &reload_i,
@@ -100,6 +108,14 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             "mute" => {
                 if let Some(win) = active_window(app) {
                     let _ = win.eval("if (window.toggleMuteAudio) window.toggleMuteAudio(); window.updateModalUI?.();");
+                }
+            }
+            "lock" => {
+                if !crate::applock::lock(app) {
+                    if let Some(win) = active_window(app) {
+                        let _ = show_window(&win);
+                        let _ = win.eval("window.showSettingsModal?.(true); window.showFloatingToast?.('Aktifkan Kunci Aplikasi terlebih dahulu');");
+                    }
                 }
             }
             "downloads" => {

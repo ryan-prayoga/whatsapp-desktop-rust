@@ -1,4 +1,5 @@
 mod accounts;
+mod applock;
 mod commands;
 mod downloads;
 mod tray;
@@ -25,6 +26,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(accounts::Accounts::default())
+        .manage(applock::AppLock::default())
         .manage(commands::Badges::default())
         .manage(commands::UpdateInstall::default())
         .manage(downloads::Downloads::default());
@@ -34,6 +36,10 @@ pub fn run() {
         accounts::list_accounts,
         accounts::add_account,
         accounts::open_account,
+        applock::get_app_lock,
+        applock::set_app_lock,
+        applock::lock_app,
+        applock::unlock_app,
         commands::send_notification,
         commands::toggle_always_on_top,
         commands::open_download_dir,
@@ -67,6 +73,8 @@ pub fn run() {
                 eprintln!("Failed to create system tray: {}", e);
             }
 
+            // Lock before the first window exists so it opens behind the lock screen.
+            applock::init(app.handle());
             accounts::create_main_window(app.handle())?;
 
             // macOS Menu Bar (Cut, Copy, Paste, Undo, Redo, Select All)
@@ -130,6 +138,7 @@ pub fn run() {
                     if app.tray_by_id("main-tray").is_some() && window.hide().is_ok() =>
                 {
                     api.prevent_close();
+                    applock::lock(app);
                 }
                 WindowEvent::Destroyed => {
                     app.state::<downloads::Downloads>()

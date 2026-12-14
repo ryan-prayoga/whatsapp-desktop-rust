@@ -28,6 +28,7 @@ Setelah memasang dependensi, jalankan `pnpm test` dan `cargo test --locked --man
 - **Beberapa Akun:** Buka **Pusat Kontrol** dengan `Cmd/Ctrl + ,` atau pilih **Akun WhatsApp…** di tray. Masukkan nama seperti *Kerja*, pilih **Tambah akun**, lalu pindai QR di jendela baru. Pilih akun yang tersimpan dan klik **Buka akun** untuk kembali ke sesinya. Setiap akun punya jendela sendiri. Setelah aplikasi diluncurkan ulang, buka kembali akun tambahan dari daftar. Fitur ini tersedia di Windows, Linux, dan macOS 14 ke atas.
 - **Sesi Login Persisten:** Kredensial dan sesi WhatsApp Web tersimpan rapi di direktori profil lokal pengguna.
 - **Mode Privasi (Anti-Intip):** Tekan `Cmd/Ctrl + Shift + P` untuk menyamarkan (*blur*) pesan, gambar, dan nama kontak di tempat umum. Arahkan mouse ke pesan untuk membacanya.
+- **Kunci Aplikasi dengan Touch ID (macOS):** Aktifkan **Kunci Aplikasi** di Pusat Kontrol (`Cmd + ,`). Aplikasi terkunci saat dibuka, saat jendela ditutup ke tray, setelah 5 menit tidak ada jendela yang aktif, atau saat menekan `Cmd + Shift + L` / **Kunci Sekarang** di tray. Buka dengan Touch ID, atau kata sandi Mac jika Touch ID tidak tersedia. Mengaktifkan dan mematikan kunci juga meminta autentikasi. Selama terkunci, notifikasi hanya menampilkan "Pesan baru" tanpa nama pengirim atau isi pesan.
 - **Always on Top (Pin Window):** Tekan `Cmd/Ctrl + Shift + T` untuk menyematkan jendela agar selalu berada di posisi paling depan.
 - **Mute Audio Seketika:** Tekan `Cmd/Ctrl + Shift + M` untuk mematikan/menyalakan semua audio notifikasi chat.
 - **Penyimpanan Unduhan Chat Permanen:** Tindakan unduh menyimpan berkas, gambar, dan PDF ke `Downloads/WhatsApp Downloads` atau folder pilihan pengguna. Membuka pratinjau PDF hanya menampilkan dokumen.
@@ -46,6 +47,7 @@ Setelah memasang dependensi, jalankan `pnpm test` dan `cargo test --locked --man
 | `Cmd + Shift + P` | `Ctrl + Shift + P` | Toggle Mode Privasi (blur obrolan & media) |
 | `Cmd + Shift + T` | `Ctrl + Shift + T` | Toggle Always on Top (pin jendela ke paling depan) |
 | `Cmd + Shift + M` | `Ctrl + Shift + M` | Toggle Mute seluruh suara notifikasi |
+| `Cmd + Shift + L` | — | Kunci aplikasi sekarang (buka dengan Touch ID) |
 | `Cmd + Shift + D` | `Ctrl + Shift + D` | Buka folder penyimpanan unduhan chat |
 | `Cmd + ,` | `Ctrl + ,` | Buka Pusat Kontrol / Pengaturan Cepat |
 | `Cmd + R` / `F5` | `Ctrl + R` / `F5` | Reload percakapan WhatsApp |

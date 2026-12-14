@@ -30,3 +30,19 @@ test('remote page can select a folder only through the native picker', () => {
   assert.ok(!handlers.includes('commands::set_download_dir'));
   assert.ok(!manifest.includes('"set_download_dir"'));
 });
+
+test('app lock state and authentication stay in the native layer', () => {
+  const lock = read('src/applock.rs');
+  for (const command of ['get_app_lock', 'set_app_lock', 'lock_app', 'unlock_app']) {
+    assert.ok(runtime.includes("invokeBackend('" + command + "'"), command);
+  }
+  // The page can only ask to unlock; native code flips the state after auth.
+  assert.match(lock, /auth::authenticate\("membuka kunci WhatsApp Desk"\)\.await\?/);
+  assert.match(lock, /pub async fn set_app_lock[\s\S]*auth::authenticate\(reason\)\.await\?/);
+  assert.match(lock, /LAPolicy::DeviceOwnerAuthentication;/);
+  // The lock screen sits outside <body> so the inert page cannot cover it.
+  assert.ok(runtime.includes('document.documentElement.appendChild(screen)'));
+  assert.ok(runtime.includes('document.body.inert = value'));
+  // Locked notifications hide sender and message text.
+  assert.match(read('src/commands.rs'), /AppLock>\(\)\.is_locked\(\)/);
+});
