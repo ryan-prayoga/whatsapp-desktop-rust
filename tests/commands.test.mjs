@@ -33,12 +33,22 @@ test('remote page can select a folder only through the native picker', () => {
 
 test('app lock state and authentication stay in the native layer', () => {
   const lock = read('src/applock.rs');
-  for (const command of ['get_app_lock', 'set_app_lock', 'lock_app', 'unlock_app']) {
+  for (const command of [
+    'get_app_lock', 'set_app_lock', 'lock_app', 'unlock_app',
+    'unlock_app_with_secret', 'set_app_lock_secret', 'clear_app_lock_secret',
+  ]) {
     assert.ok(runtime.includes("invokeBackend('" + command + "'"), command);
   }
   // The page can only ask to unlock; native code flips the state after auth.
   assert.match(lock, /auth::authenticate\("membuka kunci WhatsApp Desk"\)\.await\?/);
-  assert.match(lock, /pub async fn set_app_lock[\s\S]*auth::authenticate\(reason\)\.await\?/);
+  assert.match(lock, /pub async fn unlock_app_with_secret[\s\S]*?check_secret\(&app, secret\)\.await\?/);
+  // Changing lock settings needs Touch ID or the current PIN.
+  for (const command of ['set_app_lock', 'set_app_lock_secret', 'clear_app_lock_secret']) {
+    assert.match(lock, new RegExp('pub async fn ' + command + '\\([\\s\\S]*?verify_owner\\(&app, current'), command);
+  }
+  // The PIN is stored only as a salted Argon2id hash.
+  assert.match(lock, /hash_password\(secret\.as_bytes\(\)\)/);
+  assert.ok(!runtime.includes('localStorage.setItem(\'wa_desk_pin'));
   assert.match(lock, /LAPolicy::DeviceOwnerAuthentication;/);
   // The lock screen sits outside <body> so the inert page cannot cover it.
   assert.ok(runtime.includes('document.documentElement.appendChild(screen)'));

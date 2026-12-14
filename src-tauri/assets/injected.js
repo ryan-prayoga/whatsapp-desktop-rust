@@ -228,11 +228,11 @@
     window.isAlwaysOnTopActive = function() { return isPinned; };
   })();
 
-  // --- 8b. App Lock (Touch ID) ---
+  // --- 8b. App Lock (Touch ID / PIN) ---
   // The native layer owns the lock state and authentication. This page only
   // draws the lock screen and asks the native layer to open it.
   (function() {
-    let state = { available: false, enabled: false, locked: false };
+    let state = { available: false, touch_id: false, has_secret: false, enabled: false, locked: false };
     let screen, pending = false;
     const ICON_LOCK = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>';
     const ICON_FINGERPRINT = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path><path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path><path d="M2 12a10 10 0 0 1 18-6"></path><path d="M2 16h.01"></path><path d="M21.8 16c.2-2 .131-5.354 0-6"></path><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"></path><path d="M8.65 22c.21-.66.45-1.32.57-2"></path><path d="M9 6.8a6 6 0 0 1 9 5.2v2"></path></svg>';
@@ -252,35 +252,61 @@
       if (message) message.textContent = text || '';
     }
 
-    function setPending(value) {
+    function setPending(value, label) {
       pending = value;
-      const button = screen && screen.querySelector('#wa-lock-unlock');
-      if (!button) return;
-      button.disabled = value;
-      button.style.opacity = value ? '0.6' : '1';
-      button.lastChild.textContent = value ? ' Menunggu Touch ID…' : ' Buka dengan Touch ID';
+      if (!screen) return;
+      screen.querySelectorAll('button, input').forEach(function(el) { el.disabled = value; });
+      const touch = screen.querySelector('#wa-lock-touch');
+      if (touch) touch.lastChild.textContent = value && label ? label : ' Buka dengan Touch ID';
+    }
+
+    function hint() {
+      if (state.touch_id && state.has_secret) return 'Masukkan PIN atau kata sandi, atau gunakan Touch ID.';
+      if (state.has_secret) return 'Masukkan PIN atau kata sandi untuk membuka aplikasi.';
+      return 'Gunakan Touch ID atau kata sandi Mac untuk membuka aplikasi.';
     }
 
     function buildScreen() {
       const dark = isDark();
       const accent = dark ? '#00a884' : '#008069';
+      const onAccent = dark ? '#111b21' : '#ffffff';
+      const text = dark ? '#e9edef' : '#111b21';
       screen = document.createElement('div');
       screen.id = 'wa-app-lock';
       screen.setAttribute('role', 'dialog');
       screen.setAttribute('aria-modal', 'true');
       screen.setAttribute('aria-labelledby', 'wa-lock-title');
       screen.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;' +
-        'background:' + (dark ? '#0b141a' : '#f0f2f5') + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none;';
+        'background:' + (dark ? '#0b141a' : '#f0f2f5') + ';font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+      const form = state.has_secret
+        ? '  <form id="wa-lock-form" style="display:flex;gap:8px;width:100%;margin-top:6px;">' +
+          '    <input id="wa-lock-secret" type="password" autocomplete="off" spellcheck="false" aria-label="PIN atau kata sandi" placeholder="PIN atau kata sandi" style="flex:1;min-width:0;padding:10px 14px;border-radius:20px;border:1px solid ' + (dark ? '#2a3942' : '#d1d7db') + ';background:' + (dark ? '#202c33' : '#ffffff') + ';color:' + text + ';font-size:14px;outline-color:' + accent + ';">' +
+          '    <button type="submit" style="padding:10px 18px;border:none;border-radius:20px;background:' + accent + ';color:' + onAccent + ';font-size:13px;font-weight:600;cursor:pointer;">Buka</button>' +
+          '  </form>'
+        : '';
+      const touch = state.touch_id
+        ? '  <button id="wa-lock-touch" type="button" style="margin-top:' + (state.has_secret ? '2px' : '6px') + ';display:flex;align-items:center;gap:8px;padding:10px 20px;border-radius:20px;cursor:pointer;font-size:13px;font-weight:600;' +
+          (state.has_secret
+            ? 'background:transparent;color:' + accent + ';border:1px solid ' + accent + ';'
+            : 'background:' + accent + ';color:' + onAccent + ';border:none;') + '">' + ICON_FINGERPRINT + '<span> Buka dengan Touch ID</span></button>'
+        : '';
       screen.innerHTML = '' +
-        '<div style="display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;max-width:320px;padding:24px;">' +
+        '<div style="display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;width:320px;max-width:90vw;padding:24px;">' +
         '  <div style="width:72px;height:72px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:' + (dark ? 'rgba(0,168,132,0.15)' : 'rgba(0,128,105,0.12)') + ';color:' + accent + ';">' + ICON_LOCK + '</div>' +
-        '  <h1 id="wa-lock-title" style="margin:0;font-size:20px;font-weight:600;color:' + (dark ? '#e9edef' : '#111b21') + ';">WhatsApp Desk Terkunci</h1>' +
-        '  <p style="margin:0;font-size:13px;line-height:1.5;color:#8696a0;">Gunakan Touch ID atau kata sandi Mac untuk membuka aplikasi.</p>' +
-        '  <button id="wa-lock-unlock" type="button" style="margin-top:6px;display:flex;align-items:center;gap:8px;padding:10px 20px;border:none;border-radius:20px;background:' + accent + ';color:' + (dark ? '#111b21' : '#ffffff') + ';font-size:13px;font-weight:600;cursor:pointer;">' + ICON_FINGERPRINT + '<span> Buka dengan Touch ID</span></button>' +
-        '  <span style="font-size:11px;color:#8696a0;">atau tekan Enter</span>' +
+        '  <h1 id="wa-lock-title" style="margin:0;font-size:20px;font-weight:600;color:' + text + ';">WhatsApp Desk Terkunci</h1>' +
+        '  <p style="margin:0;font-size:13px;line-height:1.5;color:#8696a0;">' + hint() + '</p>' +
+        form + touch +
         '  <p id="wa-lock-message" role="status" style="margin:0;min-height:16px;font-size:12px;color:#ff5252;"></p>' +
         '</div>';
-      screen.querySelector('#wa-lock-unlock').onclick = unlock;
+      const formEl = screen.querySelector('#wa-lock-form');
+      if (formEl) formEl.onsubmit = function(e) { e.preventDefault(); unlockWithSecret(); };
+      const touchEl = screen.querySelector('#wa-lock-touch');
+      if (touchEl) touchEl.onclick = unlockWithTouchId;
+    }
+
+    function focusScreen() {
+      const target = screen && (screen.querySelector('#wa-lock-secret') || screen.querySelector('#wa-lock-touch'));
+      if (target) target.focus({ preventScroll: true });
     }
 
     function render() {
@@ -289,10 +315,10 @@
         // Outside <body>, so inert on <body> cannot reach the lock screen.
         if (!screen.isConnected) document.documentElement.appendChild(screen);
         setBodyInert(true);
-        if (document.activeElement && document.activeElement !== document.body) {
+        if (document.activeElement && document.activeElement !== document.body && !screen.contains(document.activeElement)) {
           document.activeElement.blur?.();
         }
-        screen.querySelector('#wa-lock-unlock').focus({ preventScroll: true });
+        if (!screen.contains(document.activeElement)) focusScreen();
       } else if (screen) {
         screen.remove();
         screen = null;
@@ -300,22 +326,52 @@
       }
     }
 
-    function unlock() {
-      if (pending || !state.locked) return;
-      setPending(true);
+    function finish(opened, failText) {
+      if (opened) return;
+      setPending(false);
+      setMessage(failText);
+      focusScreen();
+    }
+
+    function unlockWithTouchId() {
+      if (pending || !state.locked || !state.touch_id) return;
+      setPending(true, ' Menunggu Touch ID…');
       setMessage('');
       invokeBackend('unlock_app').then(function(opened) {
-        if (!opened) setMessage('Dibatalkan. Coba lagi.');
+        finish(opened, 'Dibatalkan. Coba lagi.');
       }).catch(function(err) {
-        setMessage(String(err || 'Gagal membuka kunci.'));
-      }).finally(function() {
-        setPending(false);
+        finish(false, String(err || 'Gagal membuka kunci.'));
+      });
+    }
+
+    function unlockWithSecret() {
+      const input = screen && screen.querySelector('#wa-lock-secret');
+      if (pending || !state.locked || !input) return;
+      const secret = input.value;
+      if (!secret) {
+        setMessage('Masukkan PIN atau kata sandi.');
+        input.focus();
+        return;
+      }
+      setPending(true);
+      setMessage('');
+      invokeBackend('unlock_app_with_secret', { secret: secret }).then(function(opened) {
+        if (!opened) input.value = '';
+        finish(opened, 'PIN atau kata sandi salah.');
+      }).catch(function(err) {
+        input.value = '';
+        finish(false, String(err || 'Gagal membuka kunci.'));
       });
     }
 
     window.__waDeskApplyLock = function(next) {
       if (!next || typeof next !== 'object') return;
-      state = { available: !!next.available, enabled: !!next.enabled, locked: !!next.locked };
+      const methodsChanged = next.touch_id !== state.touch_id || next.has_secret !== state.has_secret;
+      state = {
+        available: !!next.available, touch_id: !!next.touch_id, has_secret: !!next.has_secret,
+        enabled: !!next.enabled, locked: !!next.locked,
+      };
+      if (screen && methodsChanged && !pending) { screen.remove(); screen = null; }
       render();
       window.updateModalUI?.();
     };
@@ -330,30 +386,50 @@
         .catch(function(err) { showFloatingToast('Gagal mengunci: ' + err); });
     };
 
-    window.toggleAppLock = function() {
+    // `current` is the PIN typed as proof; without it the native layer asks
+    // for Touch ID when the device has it.
+    window.toggleAppLock = function(current) {
       if (!state.available) {
-        showFloatingToast('Touch ID / kata sandi Mac tidak tersedia');
+        showFloatingToast('Atur PIN atau kata sandi terlebih dahulu');
         return Promise.resolve(state);
       }
       const enable = !state.enabled;
-      return invokeBackend('set_app_lock', { enabled: enable }).then(function(next) {
+      return invokeBackend('set_app_lock', { enabled: enable, current: current || null }).then(function(next) {
         window.__waDeskApplyLock(next);
-        if (next && !!next.enabled === enable) {
-          showFloatingToast(enable ? 'Kunci Aplikasi: Aktif' : 'Kunci Aplikasi: Nonaktif');
-        } else {
-          showFloatingToast('Dibatalkan');
-        }
-      }).catch(function(err) { showFloatingToast('Gagal mengubah kunci: ' + err); });
+        showFloatingToast(next && !!next.enabled === enable
+          ? (enable ? 'Kunci Aplikasi: Aktif' : 'Kunci Aplikasi: Nonaktif')
+          : 'Dibatalkan');
+        return next;
+      }).catch(function(err) { showFloatingToast(String(err)); });
     };
 
-    // While locked, no key reaches WhatsApp or the shortcuts below. Combos
-    // with modifiers keep their default so native menu items (Cmd+Q) work.
+    window.setAppLockSecret = function(secret, current) {
+      return invokeBackend('set_app_lock_secret', { secret: secret, current: current || null }).then(function(next) {
+        window.__waDeskApplyLock(next);
+        return next;
+      });
+    };
+
+    window.clearAppLockSecret = function(current) {
+      return invokeBackend('clear_app_lock_secret', { current: current || null }).then(function(next) {
+        window.__waDeskApplyLock(next);
+        return next;
+      });
+    };
+
+    // While locked, no key reaches WhatsApp or the shortcuts below. Typing in
+    // the lock screen keeps its default; combos with modifiers keep theirs so
+    // native menu items (Cmd+Q) and paste still work.
     window.addEventListener('keydown', function(e) {
       if (!state.locked) return;
       e.stopImmediatePropagation();
+      if (screen && screen.contains(e.target)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       e.preventDefault();
-      if (e.key === 'Enter' || e.key === ' ') unlock();
+      if (e.key === 'Enter' || e.key === ' ') {
+        if (state.touch_id && !state.has_secret) unlockWithTouchId();
+        else focusScreen();
+      }
     }, true);
 
     document.addEventListener('DOMContentLoaded', render);
@@ -994,7 +1070,7 @@
       { key: modName + ' + Shift + M', desc: 'Senyapkan Audio Notifikasi' },
       { key: modName + ' + Shift + N', desc: 'Toggle Jumlah belum dibaca di Dock' },
       { key: modName + ' + Shift + S', desc: 'Toggle Buka saat Komputer Nyala' },
-      { key: modName + ' + Shift + L', desc: 'Kunci Aplikasi Sekarang (buka dengan Touch ID)' },
+      { key: modName + ' + Shift + L', desc: 'Kunci Aplikasi Sekarang (Touch ID / PIN)' },
       { key: modName + ' + Shift + D', desc: 'Buka Folder Unduhan Berkas' },
       { key: modName + ' + R  /  F5', desc: 'Muat Ulang Tampilan Chat' },
       { key: modName + ' +  +  /  -', desc: 'Perbesar / Perkecil Ukuran Tampilan' },
@@ -1284,20 +1360,29 @@
       '    </div>' +
       '  </div>' +
 
-      // Card 6: Kunci Aplikasi (Touch ID)
-      '  <div class="wa-modal-card" style="grid-column:1 / -1;padding:10px 12px;border-radius:8px;border-width:1px;border-style:solid;display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
-      '    <div>' +
-      '      <div style="display:flex;align-items:center;gap:6px;">' +
-      '        <span class="wa-icon-accent"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></span>' +
-      '        <strong class="wa-text-primary" style="font-size:12.5px;">Kunci Aplikasi</strong>' +
-      '        <span id="wa-badge-lock" style="font-size:10px;padding:2px 6px;border-radius:4px;font-weight:600;">...</span>' +
+      // Card 6: Kunci Aplikasi (Touch ID / PIN)
+      '  <div class="wa-modal-card" style="grid-column:1 / -1;padding:10px 12px;border-radius:8px;border-width:1px;border-style:solid;display:flex;flex-direction:column;gap:8px;">' +
+      '    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+      '      <div>' +
+      '        <div style="display:flex;align-items:center;gap:6px;">' +
+      '          <span class="wa-icon-accent"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></span>' +
+      '          <strong class="wa-text-primary" style="font-size:12.5px;">Kunci Aplikasi</strong>' +
+      '          <span id="wa-badge-lock" style="font-size:10px;padding:2px 6px;border-radius:4px;font-weight:600;">...</span>' +
+      '        </div>' +
+      '        <div id="wa-lock-desc" class="wa-text-muted" style="font-size:11px;margin-top:2px;">Terkunci saat aplikasi dibuka, jendela ditutup, atau 5 menit tidak dipakai.</div>' +
       '      </div>' +
-      '      <div id="wa-lock-desc" class="wa-text-muted" style="font-size:11px;margin-top:2px;">Buka dengan Touch ID. Terkunci saat aplikasi dibuka, jendela ditutup, atau 5 menit tidak dipakai.</div>' +
+      '      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
+      '        <button id="wa-action-lock-now" class="wa-card-btn" style="padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border-width:1px;border-style:solid;">Kunci (' + modName + '+Shift+L)</button>' +
+      '        <button id="wa-action-toggle-lock" class="wa-card-btn" style="padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border-width:1px;border-style:solid;">Toggle</button>' +
+      '      </div>' +
       '    </div>' +
-      '    <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
-      '      <button id="wa-action-lock-now" class="wa-card-btn" style="padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border-width:1px;border-style:solid;">Kunci (' + modName + '+Shift+L)</button>' +
-      '      <button id="wa-action-toggle-lock" class="wa-card-btn" style="padding:4px 12px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border-width:1px;border-style:solid;">Toggle</button>' +
-      '    </div>' +
+      '    <form id="wa-lock-pin-form" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+      '      <span id="wa-lock-pin-status" class="wa-text-muted" style="font-size:11px;flex-basis:100%;">PIN / kata sandi: ...</span>' +
+      '      <input id="wa-lock-pin-current" type="password" autocomplete="off" placeholder="PIN saat ini" aria-label="PIN atau kata sandi saat ini" class="wa-text-primary" style="flex:1;padding:5px 8px;border-radius:6px;font-size:11.5px;border:1px solid rgba(134,150,160,0.4);background:transparent;color:inherit;min-width:0;">' +
+      '      <input id="wa-lock-pin-new" type="password" autocomplete="new-password" placeholder="PIN / kata sandi baru (min. 4)" aria-label="PIN atau kata sandi baru" class="wa-text-primary" style="flex:2;padding:5px 8px;border-radius:6px;font-size:11.5px;border:1px solid rgba(134,150,160,0.4);background:transparent;color:inherit;min-width:0;">' +
+      '      <button id="wa-action-save-pin" type="submit" class="wa-card-btn" style="padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border-width:1px;border-style:solid;">Simpan PIN</button>' +
+      '      <button id="wa-action-clear-pin" type="button" class="wa-card-btn" style="padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;border-width:1px;border-style:solid;">Hapus</button>' +
+      '    </form>' +
       '  </div>' +
       '</div>' +
 
@@ -1485,22 +1570,30 @@
         btnAuto.textContent = autoActive ? 'Matikan' : 'Aktifkan';
       }
 
-      var lockState = window.getAppLockState ? window.getAppLockState() : { available: false, enabled: false };
+      var lockState = window.getAppLockState ? window.getAppLockState() : { available: false, touch_id: false, has_secret: false, enabled: false };
       var badgeLock = document.getElementById('wa-badge-lock');
       var btnLock = document.getElementById('wa-action-toggle-lock');
       var btnLockNow = document.getElementById('wa-action-lock-now');
       if (badgeLock && btnLock && btnLockNow) {
-        badgeLock.textContent = !lockState.available ? 'Tidak tersedia' : (lockState.enabled ? 'Aktif' : 'Nonaktif');
+        badgeLock.textContent = lockState.enabled ? 'Aktif' : 'Nonaktif';
         badgeLock.style.background = lockState.enabled ? (isThemeDark ? 'rgba(0,168,132,0.15)' : 'rgba(0,128,105,0.15)') : 'rgba(255,255,255,0.06)';
         badgeLock.style.color = lockState.enabled ? accent : '#8696a0';
         btnLock.textContent = lockState.enabled ? 'Matikan' : 'Aktifkan';
         btnLock.disabled = !lockState.available;
+        btnLock.style.opacity = lockState.available ? '1' : '0.5';
         btnLockNow.style.display = lockState.enabled ? '' : 'none';
-        if (!lockState.available) {
-          document.getElementById('wa-lock-desc').textContent = isMac
-            ? 'Touch ID atau kata sandi Mac belum diatur di perangkat ini.'
-            : 'Saat ini hanya tersedia di macOS.';
-        }
+        var methods = [];
+        if (lockState.touch_id) methods.push('Touch ID');
+        if (lockState.has_secret) methods.push('PIN / kata sandi');
+        document.getElementById('wa-lock-desc').textContent = methods.length
+          ? 'Buka dengan ' + methods.join(' atau ') + '. Terkunci saat aplikasi dibuka, jendela ditutup, atau 5 menit tidak dipakai.'
+          : 'Atur PIN atau kata sandi di bawah untuk mengaktifkan kunci.';
+        document.getElementById('wa-lock-pin-status').textContent = 'PIN / kata sandi: ' + (lockState.has_secret ? 'sudah diatur' : 'belum diatur') +
+          (lockState.has_secret && lockState.touch_id ? ' (perubahan dikonfirmasi dengan Touch ID)' : '');
+        // Without Touch ID, the current PIN is the only proof of ownership.
+        document.getElementById('wa-lock-pin-current').style.display = lockState.has_secret && !lockState.touch_id ? '' : 'none';
+        document.getElementById('wa-action-save-pin').textContent = lockState.has_secret ? 'Ganti PIN' : 'Simpan PIN';
+        document.getElementById('wa-action-clear-pin').style.display = lockState.has_secret ? '' : 'none';
       }
 
       var badgeActive = window.isBadgeActive ? window.isBadgeActive() : true;
@@ -1639,8 +1732,38 @@
     document.getElementById('wa-action-toggle-auto').onclick = function() {
       window.toggleAutoStart().then(() => window.updateModalUI?.());
     };
+    var pinCurrent = document.getElementById('wa-lock-pin-current');
+    var pinNew = document.getElementById('wa-lock-pin-new');
+    function currentPin() {
+      return pinCurrent.style.display === 'none' ? null : (pinCurrent.value || null);
+    }
+    function clearPinInputs() {
+      pinCurrent.value = '';
+      pinNew.value = '';
+    }
     document.getElementById('wa-action-toggle-lock').onclick = function() {
-      window.toggleAppLock();
+      window.toggleAppLock(currentPin()).finally(clearPinInputs);
+    };
+    document.getElementById('wa-lock-pin-form').onsubmit = function(e) {
+      e.preventDefault();
+      if (!pinNew.value) {
+        showFloatingToast('Isi PIN atau kata sandi baru');
+        pinNew.focus();
+        return;
+      }
+      var had = window.getAppLockState().has_secret;
+      window.setAppLockSecret(pinNew.value, currentPin()).then(function() {
+        showFloatingToast(had ? 'PIN diperbarui' : 'PIN disimpan');
+      }).catch(function(err) {
+        showFloatingToast(String(err));
+      }).finally(clearPinInputs);
+    };
+    document.getElementById('wa-action-clear-pin').onclick = function() {
+      window.clearAppLockSecret(currentPin()).then(function() {
+        showFloatingToast('PIN dihapus');
+      }).catch(function(err) {
+        showFloatingToast(String(err));
+      }).finally(clearPinInputs);
     };
     document.getElementById('wa-action-lock-now').onclick = function() {
       closeSettings();
