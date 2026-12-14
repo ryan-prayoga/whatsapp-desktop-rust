@@ -3,6 +3,7 @@ mod applock;
 mod commands;
 mod downloads;
 mod menus;
+mod notify;
 mod tray;
 
 use tauri::{Manager, WindowEvent};
@@ -88,6 +89,7 @@ pub fn run() {
 
             // Lock before the first window exists so it opens behind the lock screen.
             applock::init(app.handle());
+            notify::init(app.handle());
             accounts::create_startup_windows(app.handle())?;
             accounts::clean_removed_profiles(app.handle());
 

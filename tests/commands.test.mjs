@@ -79,3 +79,13 @@ test('account switching is reachable from the page, the tray and the menu bar', 
   // The primary account keeps its login: it cannot be removed.
   assert.match(read('src/accounts.rs'), /if id == 0 \{\n\s+return Err\("Akun utama tidak bisa dihapus\."/);
 });
+
+test('a notification click is routed back to the account and the page that sent it', () => {
+  const notify = read('src/notify.rs');
+  // The backend calls the page hook the polyfill defines, with the tag it sent.
+  assert.ok(notify.includes('window.__waDeskNotificationClicked?.({tag})'));
+  assert.ok(runtime.includes('window.__waDeskNotificationClicked = function(tag)'));
+  assert.match(runtime, /invokeBackend\('send_notification', \{ title: [^}]*tag: tag \}\)/);
+  assert.match(read('src/commands.rs'), /crate::notify::show\(&window, tag\.unwrap_or\(0\), &title, &body\)/);
+  assert.ok(handlers.includes('notify::init(app.handle());'));
+});

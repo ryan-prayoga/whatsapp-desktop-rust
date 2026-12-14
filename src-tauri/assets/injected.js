@@ -138,38 +138,85 @@
   }
 
   // --- 5. Native Notifications Polyfill ---
+  // Banners are shown natively. Each page notification gets a tag; when its
+  // banner is clicked the backend calls __waDeskNotificationClicked(tag) in
+  // this window, and the click reaches WhatsApp's handler, which opens the chat.
   (function() {
-    function dispatchNativeNotification(title, options) {
+    var MAX_TRACKED = 100;
+    var nextTag = 1;
+    var tracked = new Map();
+
+    function dispatchNativeNotification(title, options, target) {
       options = options || {};
       var body = options.body || '';
-      invokeBackend('send_notification', { title: title || 'WhatsApp Desk', body: body });
+      var tag = 0;
+      if (target) {
+        tag = nextTag++;
+        tracked.set(tag, target);
+        if (tracked.size > MAX_TRACKED) tracked.delete(tracked.keys().next().value);
+      }
+      invokeBackend('send_notification', { title: title || 'WhatsApp Desk', body: body, tag: tag });
       if (typeof window.triggerBadgeCheck === 'function') {
         setTimeout(window.triggerBadgeCheck, 150);
         setTimeout(window.triggerBadgeCheck, 800);
       }
+      return tag;
     }
 
-    window.Notification = function(title, options) {
-      dispatchNativeNotification(title, options);
-      this.title = title;
-      this.body = (options && options.body) || '';
-      this.onclick = null;
-      this.onclose = null;
-      this.onerror = null;
-      this.onshow = null;
-    };
-    window.Notification.permission = 'granted';
-    window.Notification.maxActions = 2;
-    window.Notification.requestPermission = function(callback) {
+    function fire(target, type) {
+      target.dispatchEvent(new Event(type, { cancelable: true }));
+    }
+
+    class WaDeskNotification extends EventTarget {
+      constructor(title, options) {
+        super();
+        options = options || {};
+        this.title = title;
+        this.body = options.body || '';
+        this.tag = options.tag || '';
+        this.icon = options.icon || '';
+        this.data = options.data === undefined ? null : options.data;
+        this.onclick = null;
+        this.onclose = null;
+        this.onerror = null;
+        this.onshow = null;
+        // Like the real API: on<type> runs during dispatch, so event.target
+        // is set, and before listeners added later.
+        ['click', 'close', 'error', 'show'].forEach(function(type) {
+          this.addEventListener(type, function(event) {
+            var handler = this['on' + type];
+            if (typeof handler === 'function') handler.call(this, event);
+          });
+        }, this);
+        this._waDeskTag = dispatchNativeNotification(title, options, this);
+      }
+      close() {
+        if (!tracked.delete(this._waDeskTag)) return;
+        fire(this, 'close');
+      }
+    }
+    WaDeskNotification.permission = 'granted';
+    WaDeskNotification.maxActions = 2;
+    WaDeskNotification.requestPermission = function(callback) {
       var p = Promise.resolve('granted');
       if (typeof callback === 'function') callback('granted');
       return p;
+    };
+    window.Notification = WaDeskNotification;
+
+    window.__waDeskNotificationClicked = function(tag) {
+      var target = tracked.get(tag);
+      if (!target) return false;
+      tracked.delete(tag);
+      try { window.focus(); } catch (e) {}
+      fire(target, 'click');
+      return true;
     };
 
     try {
       if (typeof ServiceWorkerRegistration !== 'undefined' && ServiceWorkerRegistration.prototype) {
         ServiceWorkerRegistration.prototype.showNotification = function(title, options) {
-          dispatchNativeNotification(title, options);
+          dispatchNativeNotification(title, options, null);
           return Promise.resolve();
         };
       }

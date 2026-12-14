@@ -3,8 +3,12 @@ use std::{collections::HashMap, fs, sync::Mutex};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 #[tauri::command]
-pub fn send_notification(window: WebviewWindow, title: String, body: String) -> Result<(), String> {
-    use tauri_plugin_notification::NotificationExt;
+pub fn send_notification(
+    window: WebviewWindow,
+    title: String,
+    body: String,
+    tag: Option<u64>,
+) -> Result<(), String> {
     // A locked app must not reveal senders or message text in banners.
     let (title, body) = if window.state::<crate::applock::AppLock>().is_locked() {
         (String::new(), "Pesan baru".to_owned())
@@ -21,14 +25,8 @@ pub fn send_notification(window: WebviewWindow, title: String, body: String) -> 
         Some(account) => format!("{title} · {account}"),
         None => title.to_owned(),
     };
-    window
-        .app_handle()
-        .notification()
-        .builder()
-        .title(&title)
-        .body(&body)
-        .show()
-        .map_err(|e| e.to_string())
+    // A click opens this account's window and, with a tag, the chat.
+    crate::notify::show(&window, tag.unwrap_or(0), &title, &body)
 }
 
 #[tauri::command]
