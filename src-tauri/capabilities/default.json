@@ -37,9 +37,7 @@
     "allow-set-app-lock",
     "allow-lock-app",
     "allow-unlock-app",
-    "allow-unlock-app-with-secret",
-    "allow-set-app-lock-secret",
-    "allow-clear-app-lock-secret"
+    "allow-set-app-lock-timeout"
   ],
   "remote": {
     "urls": [
