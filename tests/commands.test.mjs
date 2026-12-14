@@ -70,10 +70,9 @@ test('settings changed in one account window are shared with the others', () => 
   assert.ok(accounts.includes('if other.label() != window.label()'));
 });
 
-test('account switching is reachable from the page, the tray and the menu bar', () => {
+test('account switching is reachable from the keyboard, the tray and the menu bar', () => {
   const menus = read('src/menus.rs');
   assert.ok(runtime.includes("/^Digit([1-9])$/"));
-  assert.ok(runtime.includes("item.id = 'wa-rail-account-item'"));
   assert.ok(runtime.includes("strip.id = 'wa-account-strip'"));
   assert.match(menus, /format!\("CmdOrCtrl\+\{\}", index \+ 1\)/);
   assert.match(menus, /strip_prefix\("account:"\)/);
