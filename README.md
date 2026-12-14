@@ -1,8 +1,6 @@
 # WhatsApp Desk (Rust Edition) 🦀⚡
 
-Aplikasi Desktop WhatsApp yang **ultra-ringan, cepat, dan hemat memori** untuk **macOS**, **Windows**, dan **Linux**, dibangun menggunakan **Rust** dan **Tauri v2**.
-
-Aplikasi ini memanfaatkan webview engine bawaan sistem operasi (Apple WebKit di macOS, Microsoft Edge WebView2 di Windows, dan WebKitGTK di Linux). Tanpa beban runtime Chromium + Node.js dari Electron, aplikasi ini memangkas konsumsi RAM hingga **~90%** dan memangkas ukuran instalasi dari ratusan megabyte menjadi hanya beberapa megabyte.
+Klien desktop WhatsApp berbasis Rust dan Tauri v2 menggunakan WebKit di macOS, WebView2 di Windows dan WebKitGTK di Linux.
 
 [![Download Latest Release](https://img.shields.io/github/v/release/ryan-prayoga/whatsapp-desktop-rust?label=Download%20v0.2.9&color=00a884)](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest)
 
@@ -19,28 +17,20 @@ Aplikasi ini memanfaatkan webview engine bawaan sistem operasi (Apple WebKit di 
 
 ---
 
-## 🚀 Perbandingan Sumber Daya
+## Performa dan pengujian
 
-| Parameter | WhatsApp Desk (Rust) | WhatsApp Resmi (Electron) |
-| :--- | :--- | :--- |
-| **Ukuran Berkas** | **~3 – 5 MB** | 450 MB – 900 MB+ |
-| **Konsumsi RAM Idle (RSS)** | **~18 – 30 MB** (Zero-GC Native) | 750 MB – 1.5 GB+ |
-| **Engine Render** | Native OS (WebKit / WebView2 / WebKitGTK) | Bundled Chromium + Node.js |
-| **Waktu Muat (Cold Start)** | **< 0.3 detik (Instan)** | 3 – 6 detik |
-| **Enkripsi Obrolan** | End-to-End resmi WhatsApp (Signal Protocol) | End-to-End resmi WhatsApp (Signal Protocol) |
-| **Arsitektur Backend** | Rust + Tauri v2 (Memory Safe & Modular) | Node.js Main Process |
+Konsumsi memori dan waktu muat bergantung pada sistem, WebView, isi percakapan dan media. [Laporan QC](QC.md) mencantumkan metode pengukuran dan batas uji.
 
----
+Setelah memasang dependensi, jalankan `pnpm test` dan `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Untuk regresi WebKit dan Chromium, jalankan `pnpm exec playwright install webkit chromium` lalu `pnpm run qc:browser`.
 
 ## ✨ Fitur Utama
 
-- **Zero Garbage Collector Overhead:** Dibangun dengan Rust tanpa runtime GC seperti Go/Node.js, memori tetap stabil dan tidak mengalami *latency spike*.
 - **Sesi Login Persisten:** Kredensial dan sesi WhatsApp Web tersimpan rapi di direktori profil lokal pengguna.
 - **Mode Privasi (Anti-Intip):** Tekan `Cmd/Ctrl + Shift + P` untuk menyamarkan (*blur*) pesan, gambar, dan nama kontak di tempat umum. Arahkan mouse ke pesan untuk membacanya.
 - **Always on Top (Pin Window):** Tekan `Cmd/Ctrl + Shift + T` untuk menyematkan jendela agar selalu berada di posisi paling depan.
 - **Mute Audio Seketika:** Tekan `Cmd/Ctrl + Shift + M` untuk mematikan/menyalakan semua audio notifikasi chat.
 - **Penyimpanan Unduhan Chat Permanen:** Tindakan unduh menyimpan berkas, gambar, dan PDF ke `Downloads/WhatsApp Downloads` atau folder pilihan pengguna. Membuka pratinjau PDF hanya menampilkan dokumen.
-- **Badge Unread di Dock (macOS):** Jumlah pesan belum dibaca otomatis tersinkronisasi pada icon aplikasi di Dock macOS.
+- **Badge Unread di Dock (macOS):** Badge mengikuti indikator WhatsApp Web. Titik muncul jika ada pesan belum dibaca tetapi jumlah total tidak tersedia.
 - **Menu Bar & Tray Icon:** Menu bar native Cocoa di macOS (`Cmd+C`, `Cmd+V`, `Cmd+A`, `Cmd+Z`) dan System Tray terintegrasi di semua platform.
 - **Pencegatan Link Eksternal:** Tautan tautan luar otomatis dibuka di browser default sistem tanpa mengganggu jendela WhatsApp.
 - **Proteksi Single-Instance:** Mencegah aplikasi terbuka ganda. Membuka aplikasi lagi akan langsung memfokuskan jendela yang sudah aktif.
@@ -70,8 +60,8 @@ Aplikasi ini memanfaatkan webview engine bawaan sistem operasi (Apple WebKit di 
 ## 🛠️ Pengembangan & Menjalankan Aplikasi Lokal
 
 ### Prasyarat
-- [Node.js](https://nodejs.org/) (versi 18+) & [pnpm](https://pnpm.io/)
-- [Rust](https://www.rust-lang.org/) (cargo & rustc 1.77.2+)
+- [Node.js](https://nodejs.org/) (versi 20+) & [pnpm](https://pnpm.io/)
+- [Rust](https://www.rust-lang.org/) (cargo & rustc 1.89.0+)
 
 ### Langkah Instalasi
 ```bash
@@ -92,6 +82,14 @@ pnpm dev
 pnpm build
 ```
 Hasil kompilasi akan berada di folder `src-tauri/target/release/bundle/`.
+
+### Tanda tangan macOS
+
+Untuk pengujian lokal, gunakan `pnpm build --bundles app`. Skrip memilih satu sertifikat Apple Development yang valid. Bila ada beberapa identitas, tetapkan `APPLE_SIGNING_IDENTITY` ke nama lengkap sertifikat yang sama untuk setiap build. Periksa hasilnya dengan `codesign --verify --deep --strict --verbose=2 "src-tauri/target/release/bundle/macos/WhatsApp Desk.app"`. Menjalankan Tauri langsung melewati pemilihan otomatis ini.
+
+Peralihan dari tanda tangan ad hoc ke Apple Development atau Developer ID dapat memicu permintaan izin Keychain baru. Izin tersebut dikelola macOS. Jangan menghapus item WebCrypto untuk mengatasi dialog.
+
+Workflow distribusi macOS memerlukan secret GitHub Actions `APPLE_SIGNING_IDENTITY` berisi nama lengkap Developer ID Application, `APPLE_CERTIFICATE` berisi sertifikat .p12 dalam base64, dan `APPLE_CERTIFICATE_PASSWORD`. Gunakan identitas yang konsisten untuk rilis berikutnya. Kunci `TAURI_SIGNING_PRIVATE_KEY` memverifikasi paket updater secara terpisah. Build lokal tanpa kunci updater melewati pembuatan artefak updater jika tidak ada override konfigurasi.
 
 ---
 

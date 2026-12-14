@@ -49,12 +49,39 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Install Node dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: Run regression tests
+        run: |
+          pnpm test
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Check formatting, lint and browser behavior
+        if: matrix.platform == 'macos-latest'
+        run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          pnpm exec playwright install webkit chromium
+          pnpm run qc:browser
+
+      - name: Require a stable macOS distribution identity
+        if: runner.os == 'macOS'
+        env:
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+        run: |
+          if [[ "$IDENTITY" != "Developer ID Application: "* || -z "$CERTIFICATE" ]]; then
+            echo "::error::Configure APPLE_SIGNING_IDENTITY and the Developer ID Application certificate before releasing."
+            exit 1
+          fi
 
       - name: Build Tauri App
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
@@ -69,6 +96,15 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
+      - name: Verify signed universal macOS bundle
+        if: runner.os == 'macOS'
+        env:
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/WhatsApp Desk.app"
+          codesign --verify --deep --strict --all-architectures "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "Authority=$IDENTITY"
+
   verify-and-publish:
     needs: release
     runs-on: ubuntu-latest
@@ -82,11 +118,11 @@ jobs:
       - name: Install signature verifier
         run: sudo apt-get update && sudo apt-get install -y minisign
 
-      - name: Verify macOS updater
+      - name: Verify updater artifacts for every platform
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_REPO: ${{ github.repository }}
-        run: python3 .github/scripts/verify-macos-updater.py "$RELEASE_TAG" "$RELEASE_REPO"
+        run: python3 .github/scripts/verify-updater.py "$RELEASE_TAG" "$RELEASE_REPO"
 
       - name: Publish verified release
         env:

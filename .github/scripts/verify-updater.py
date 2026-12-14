@@ -38,21 +38,36 @@ def verify(tag, repo):
             raise ValueError("Updater manifest does not match the release version")
 
         platforms = manifest["platforms"]
-        for arch in ("aarch64", "x86_64"):
-            for suffix in ("", "-app"):
-                if f"darwin-{arch}{suffix}" not in platforms:
-                    raise ValueError(f"Missing macOS updater entry for {arch}{suffix}")
+        required = {
+            "darwin-aarch64": ".app.tar.gz",
+            "darwin-x86_64": ".app.tar.gz",
+            "darwin-aarch64-app": ".app.tar.gz",
+            "darwin-x86_64-app": ".app.tar.gz",
+            "windows-x86_64": (".msi", ".exe"),
+            "windows-x86_64-msi": ".msi",
+            "windows-x86_64-nsis": ".exe",
+            "linux-x86_64": ".AppImage",
+            "linux-x86_64-appimage": ".AppImage",
+            "linux-x86_64-deb": ".deb",
+            "linux-x86_64-rpm": ".rpm",
+        }
+        missing = required.keys() - platforms.keys()
+        if missing:
+            raise ValueError(f"Missing updater platforms: {sorted(missing)}")
 
         public_key = directory / "updater.pub"
         public_key.write_bytes(base64.b64decode(config["plugins"]["updater"]["pubkey"], validate=True))
         verified = set()
 
         for platform, entry in platforms.items():
-            if not platform.startswith("darwin-"):
-                continue
+            suffix = required.get(platform)
+            if platform.startswith("darwin-"):
+                suffix = ".app.tar.gz"
+            if not suffix:
+                raise ValueError(f"Unsupported updater platform: {platform}")
 
             name = assets_by_url.get(entry["url"], "")
-            if not name.endswith(".app.tar.gz") or not all(
+            if not name.endswith(suffix) or not all(
                 char.isascii() and (char.isalnum() or char in "-_.") for char in name
             ):
                 raise ValueError(f"Unexpected updater asset URL for {platform}: {entry['url']}")
