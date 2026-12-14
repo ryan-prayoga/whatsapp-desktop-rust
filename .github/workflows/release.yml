@@ -64,15 +64,21 @@ jobs:
           pnpm exec playwright install webkit chromium
           pnpm run qc:browser
 
-      - name: Require a stable macOS distribution identity
+      - name: Check the macOS distribution identity
         if: runner.os == 'macOS'
         env:
           IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
         run: |
-          if [[ "$IDENTITY" != "Developer ID Application: "* || -z "$CERTIFICATE" ]]; then
-            echo "::error::Configure APPLE_SIGNING_IDENTITY and the Developer ID Application certificate before releasing."
+          # Without a Developer ID the macOS app ships unsigned: Gatekeeper warns
+          # on first launch and Keychain may ask again after each update.
+          if [[ "$IDENTITY" == "Developer ID Application: "* && -n "$CERTIFICATE" ]]; then
+            echo "SIGNED_MACOS=true" >> "$GITHUB_ENV"
+          elif [[ -n "$IDENTITY$CERTIFICATE" ]]; then
+            echo "::error::APPLE_SIGNING_IDENTITY must name a Developer ID Application certificate, and APPLE_CERTIFICATE must hold it."
             exit 1
+          else
+            echo "::warning::No Developer ID configured; the macOS app is released unsigned."
           fi
 
       - name: Build Tauri App
@@ -100,7 +106,7 @@ jobs:
           args: ${{ matrix.args }}
 
       - name: Verify signed universal macOS bundle
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && env.SIGNED_MACOS == 'true'
         env:
           IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |

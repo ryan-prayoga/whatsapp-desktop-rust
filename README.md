@@ -97,7 +97,7 @@ Untuk pengujian lokal, gunakan `pnpm build --bundles app`. Skrip memilih satu se
 
 Peralihan dari tanda tangan ad hoc ke Apple Development atau Developer ID dapat memicu permintaan izin Keychain baru. Izin tersebut dikelola macOS. Jangan menghapus item WebCrypto untuk mengatasi dialog.
 
-Workflow distribusi macOS memerlukan secret GitHub Actions `APPLE_SIGNING_IDENTITY` berisi nama lengkap Developer ID Application, `APPLE_CERTIFICATE` berisi sertifikat .p12 dalam base64, dan `APPLE_CERTIFICATE_PASSWORD`. Gunakan identitas yang konsisten untuk rilis berikutnya. Kunci `TAURI_SIGNING_PRIVATE_KEY` memverifikasi paket updater secara terpisah. Build lokal tanpa kunci updater melewati pembuatan artefak updater jika tidak ada override konfigurasi.
+Untuk menandatangani rilis macOS, isi secret GitHub Actions `APPLE_SIGNING_IDENTITY` dengan nama lengkap Developer ID Application, `APPLE_CERTIFICATE` dengan sertifikat .p12 dalam base64, dan `APPLE_CERTIFICATE_PASSWORD`. Tanpa secret tersebut, workflow tetap merilis aplikasi macOS tanpa tanda tangan: Gatekeeper memberi peringatan saat pertama dibuka, dan Keychain dapat meminta izin lagi setelah pembaruan. Gunakan identitas yang konsisten untuk rilis berikutnya. Kunci `TAURI_SIGNING_PRIVATE_KEY` memverifikasi paket updater secara terpisah. Build lokal tanpa kunci updater melewati pembuatan artefak updater jika tidak ada override konfigurasi.
 
 ---
 
