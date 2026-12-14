@@ -1,11 +1,13 @@
+use crate::accounts::{active_window, show_window};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager,
+    AppHandle,
 };
 
 pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let show_i = MenuItem::with_id(app, "show", "Buka WhatsApp", true, None::<&str>)?;
+    let accounts_i = MenuItem::with_id(app, "accounts", "Akun WhatsApp…", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let pin_i = MenuItem::with_id(app, "pin", "Always on Top", true, Some("CmdOrCtrl+Shift+T"))?;
     let privacy_i = MenuItem::with_id(
@@ -44,6 +46,7 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         app,
         &[
             &show_i,
+            &accounts_i,
             &sep1,
             &pin_i,
             &privacy_i,
@@ -72,27 +75,30 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => {
-                if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.show();
-                    let _ = win.unminimize();
-                    let _ = win.set_focus();
+                if let Some(win) = active_window(app) {
+                    let _ = show_window(&win);
+                }
+            }
+            "accounts" => {
+                if let Some(win) = active_window(app) {
+                    let _ = show_window(&win);
+                    let _ = win.eval("window.showSettingsModal?.(true);");
                 }
             }
             "pin" => {
-                if let (Ok(pinned), Some(win)) = (
-                    crate::commands::toggle_always_on_top(app.clone()),
-                    app.get_webview_window("main"),
-                ) {
-                    let _ = win.eval(format!("window.syncPinned?.({pinned})"));
+                if let Some(win) = active_window(app) {
+                    if let Ok(pinned) = crate::commands::toggle_always_on_top(win.clone()) {
+                        let _ = win.eval(format!("window.syncPinned?.({pinned})"));
+                    }
                 }
             }
             "privacy" => {
-                if let Some(win) = app.get_webview_window("main") {
+                if let Some(win) = active_window(app) {
                     let _ = win.eval("if (window.togglePrivacyMode) window.togglePrivacyMode(); window.updateModalUI?.();");
                 }
             }
             "mute" => {
-                if let Some(win) = app.get_webview_window("main") {
+                if let Some(win) = active_window(app) {
                     let _ = win.eval("if (window.toggleMuteAudio) window.toggleMuteAudio(); window.updateModalUI?.();");
                 }
             }
@@ -100,7 +106,7 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 let _ = crate::commands::open_download_dir(app.clone());
             }
             "reload" => {
-                if let Some(win) = app.get_webview_window("main") {
+                if let Some(win) = active_window(app) {
                     let _ = win.eval("window.requestChatReload?.(true);");
                 }
             }
@@ -117,10 +123,8 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             } = event
             {
                 let app = tray.app_handle();
-                if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.show();
-                    let _ = win.unminimize();
-                    let _ = win.set_focus();
+                if let Some(win) = active_window(app) {
+                    let _ = show_window(&win);
                 }
             }
         })

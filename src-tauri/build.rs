@@ -3,6 +3,9 @@ fn main() {
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "list_accounts",
+            "add_account",
+            "open_account",
             "send_notification",
             "toggle_always_on_top",
             "open_download_dir",

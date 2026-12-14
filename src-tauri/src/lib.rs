@@ -1,3 +1,4 @@
+mod accounts;
 mod commands;
 mod downloads;
 mod tray;
@@ -11,10 +12,8 @@ pub fn run() {
     // 1. Plugins
     builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
+            if let Some(window) = accounts::active_window(app) {
+                let _ = accounts::show_window(&window);
             }
         }))
         .plugin(tauri_plugin_autostart::init(
@@ -25,11 +24,16 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(accounts::Accounts::default())
+        .manage(commands::Badges::default())
         .manage(commands::UpdateInstall::default())
         .manage(downloads::Downloads::default());
 
     // 2. Invoke Handlers
     builder = builder.invoke_handler(tauri::generate_handler![
+        accounts::list_accounts,
+        accounts::add_account,
+        accounts::open_account,
         commands::send_notification,
         commands::toggle_always_on_top,
         commands::open_download_dir,
@@ -63,35 +67,7 @@ pub fn run() {
                 eprintln!("Failed to create system tray: {}", e);
             }
 
-            // Create Main Window dynamically with injected runtime script
-            let url: tauri::Url = "https://web.whatsapp.com".parse().expect("Valid URL");
-            let user_agent = if cfg!(target_os = "windows") {
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
-            } else if cfg!(target_os = "macos") {
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
-            } else {
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
-            };
-
-            let win_builder = tauri::WebviewWindowBuilder::new(
-                app,
-                "main",
-                tauri::WebviewUrl::External(url),
-            )
-            .title("WhatsApp Desk")
-            .inner_size(1100.0, 750.0)
-            .min_inner_size(450.0, 320.0)
-            .resizable(true)
-            .devtools(true)
-            .user_agent(user_agent)
-            .on_page_load(|window, payload| {
-                if payload.event() == tauri::webview::PageLoadEvent::Started {
-                    window.state::<downloads::Downloads>().cancel_all();
-                }
-            })
-            .initialization_script(include_str!("../assets/injected.js"));
-
-            let _window = win_builder.build()?;
+            accounts::create_main_window(app.handle())?;
 
             // macOS Menu Bar (Cut, Copy, Paste, Undo, Redo, Select All)
             #[cfg(target_os = "macos")]
@@ -147,10 +123,20 @@ pub fn run() {
         })
         // 4. Window Events: Close-to-Hide behavior (Cmd+W or red button hides instead of quitting)
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.app_handle().tray_by_id("main-tray").is_some() && window.hide().is_ok() {
+            let app = window.app_handle();
+            match event {
+                WindowEvent::Focused(true) => accounts::remember_window(app, window.label()),
+                WindowEvent::CloseRequested { api, .. }
+                    if app.tray_by_id("main-tray").is_some() && window.hide().is_ok() =>
+                {
                     api.prevent_close();
                 }
+                WindowEvent::Destroyed => {
+                    app.state::<downloads::Downloads>()
+                        .cancel_window(window.label());
+                    commands::forget_badge(app, window.label());
+                }
+                _ => {}
             }
         })
         .run(tauri::generate_context!())

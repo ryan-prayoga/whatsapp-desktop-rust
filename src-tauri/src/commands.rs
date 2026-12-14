@@ -1,35 +1,40 @@
-use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager};
+use std::{collections::HashMap, fs, sync::Mutex};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 #[tauri::command]
-pub fn send_notification(app: AppHandle, title: String, body: String) -> Result<(), String> {
+pub fn send_notification(window: WebviewWindow, title: String, body: String) -> Result<(), String> {
     use tauri_plugin_notification::NotificationExt;
-    app.notification()
+    let title = if title.trim().is_empty() {
+        "WhatsApp Desk"
+    } else {
+        &title
+    };
+    let title = if window.label() == "main" {
+        title.to_owned()
+    } else {
+        format!(
+            "{title} · {}",
+            window.title().unwrap_or_else(|_| "WhatsApp Desk".into())
+        )
+    };
+    window
+        .app_handle()
+        .notification()
         .builder()
-        .title(if title.trim().is_empty() {
-            "WhatsApp Desk"
-        } else {
-            &title
-        })
+        .title(&title)
         .body(&body)
         .show()
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn get_always_on_top(app: AppHandle) -> Result<bool, String> {
-    app.get_webview_window("main")
-        .ok_or("Jendela tidak tersedia")?
-        .is_always_on_top()
-        .map_err(|e| e.to_string())
+pub fn get_always_on_top(window: WebviewWindow) -> Result<bool, String> {
+    window.is_always_on_top().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn toggle_always_on_top(app: AppHandle) -> Result<bool, String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or("Jendela tidak tersedia")?;
+pub fn toggle_always_on_top(window: WebviewWindow) -> Result<bool, String> {
     let pinned = !window.is_always_on_top().map_err(|e| e.to_string())?;
     window
         .set_always_on_top(pinned)
@@ -46,29 +51,69 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
     open::that(url.as_str()).map_err(|e| e.to_string())
 }
 
+#[derive(Default)]
+pub struct Badges(Mutex<HashMap<String, u64>>);
+
+fn total_unread(counts: &HashMap<String, u64>) -> u64 {
+    counts.values().copied().fold(0, u64::saturating_add)
+}
+
 #[tauri::command]
-pub fn update_dock_badge(app: AppHandle, count: String) -> Result<(), String> {
-    let count = count.trim();
-    if !matches!(count, "" | "•") && !count.parse::<u64>().is_ok_and(|n| n > 0) {
-        return Err("Jumlah pesan tidak valid".into());
+pub fn update_dock_badge(window: WebviewWindow, count: String) -> Result<(), String> {
+    let app = window.app_handle();
+    let state = app.state::<Badges>();
+    let mut counts = state.0.lock().map_err(|err| err.to_string())?;
+    match count.trim() {
+        "" | "•" => {
+            counts.remove(window.label());
+        }
+        value => {
+            let count = value
+                .parse::<u64>()
+                .map_err(|_| "Jumlah pesan tidak valid")?;
+            if count == 0 {
+                counts.remove(window.label());
+            } else {
+                counts.insert(window.label().into(), count);
+            }
+        }
     }
+    apply_badge(app, Some(&window), total_unread(&counts))
+}
+
+pub fn forget_badge(app: &AppHandle, label: &str) {
+    let state = app.state::<Badges>();
+    if let Ok(mut counts) = state.0.lock() {
+        if counts.remove(label).is_some() {
+            let window = app
+                .webview_windows()
+                .into_values()
+                .find(|window| window.label() != label);
+            let _ = apply_badge(app, window.as_ref(), total_unread(&counts));
+        }
+    };
+}
+
+fn apply_badge(app: &AppHandle, window: Option<&WebviewWindow>, count: u64) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    app.get_webview_window("main")
-        .ok_or("Jendela tidak tersedia")?
-        .set_badge_label((!count.is_empty()).then(|| count.to_string()))
-        .map_err(|e| e.to_string())?;
+    if let Some(window) = window {
+        window
+            .set_badge_label((count > 0).then(|| count.to_string()))
+            .map_err(|err| err.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
     #[cfg(not(target_os = "linux"))]
     if let Some(tray) = app.tray_by_id("main-tray") {
         let tooltip = match count {
-            "" => "WhatsApp Desk".to_string(),
-            "•" => "WhatsApp Desk • Pesan belum dibaca".to_string(),
+            0 => "WhatsApp Desk".to_string(),
             n => format!("WhatsApp Desk • {n} pesan belum dibaca"),
         };
         tray.set_tooltip(Some(&tooltip))
-            .map_err(|e| e.to_string())?;
+            .map_err(|err| err.to_string())?;
     }
     #[cfg(target_os = "linux")]
-    let _ = app;
+    let _ = (app, count);
     Ok(())
 }
 
@@ -248,14 +293,26 @@ pub async fn download_and_install_update(
 }
 
 #[tauri::command]
-pub fn set_native_theme(app: AppHandle, theme: String) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("main") {
-        let t = match theme.to_lowercase().as_str() {
-            "dark" => Some(tauri::Theme::Dark),
-            "light" => Some(tauri::Theme::Light),
-            _ => None,
-        };
-        window.set_theme(t).map_err(|e| e.to_string())?;
+pub fn set_native_theme(window: WebviewWindow, theme: String) -> Result<(), String> {
+    let theme = match theme.to_lowercase().as_str() {
+        "dark" => Some(tauri::Theme::Dark),
+        "light" => Some(tauri::Theme::Light),
+        _ => None,
+    };
+    window.set_theme(theme).map_err(|err| err.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn badge_combines_unread_across_accounts() {
+        let mut counts = HashMap::from([("main".into(), 4), ("account-1".into(), 3)]);
+        assert_eq!(total_unread(&counts), 7);
+        counts.remove("account-1");
+        assert_eq!(total_unread(&counts), 4);
+        counts.clear();
+        assert_eq!(total_unread(&counts), 0);
     }
-    Ok(())
 }

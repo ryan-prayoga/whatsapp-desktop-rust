@@ -9,7 +9,7 @@ use std::{
 
 use tauri::{
     ipc::{InvokeBody, Request},
-    AppHandle, State,
+    AppHandle, State, WebviewWindow,
 };
 use tempfile::NamedTempFile;
 
@@ -31,6 +31,7 @@ struct PendingDownloads {
 }
 
 struct PendingDownload {
+    owner: String,
     file: NamedTempFile,
     destination: PathBuf,
     filename: String,
@@ -56,9 +57,9 @@ impl Downloads {
         Ok(())
     }
 
-    pub fn cancel_all(&self) {
+    pub fn cancel_window(&self, owner: &str) {
         if let Ok(mut pending) = self.0.lock() {
-            pending.files.clear();
+            pending.files.retain(|_, download| download.owner != owner);
         }
     }
 }
@@ -101,7 +102,18 @@ impl PendingDownloads {
         Ok(dir)
     }
 
-    fn begin(&mut self, dir: &Path, filename: &str) -> io::Result<u64> {
+    fn get_mut(&mut self, id: u64, owner: &str) -> Option<&mut PendingDownload> {
+        self.files
+            .get_mut(&id)
+            .filter(|download| download.owner == owner)
+    }
+
+    fn take(&mut self, id: u64, owner: &str) -> Option<PendingDownload> {
+        self.get_mut(id, owner)?;
+        self.files.remove(&id)
+    }
+
+    fn begin(&mut self, owner: &str, dir: &Path, filename: &str) -> io::Result<u64> {
         if self.files.len() >= MAX_PENDING {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
@@ -110,7 +122,7 @@ impl PendingDownloads {
         }
         fs::create_dir_all(dir)?;
         let dir = self.prepare_directory(dir)?;
-        let download = PendingDownload::new(dir, filename)?;
+        let download = PendingDownload::new(owner, dir, filename)?;
 
         self.next_id += 1;
         self.files.insert(self.next_id, download);
@@ -119,7 +131,7 @@ impl PendingDownloads {
 }
 
 impl PendingDownload {
-    fn new(destination: PathBuf, filename: &str) -> io::Result<Self> {
+    fn new(owner: &str, destination: PathBuf, filename: &str) -> io::Result<Self> {
         let file = tempfile::Builder::new()
             .prefix(PARTIAL_PREFIX)
             .suffix(PARTIAL_SUFFIX)
@@ -132,6 +144,7 @@ impl PendingDownload {
             .to_owned();
 
         Ok(Self {
+            owner: owner.into(),
             file,
             destination,
             filename,
@@ -204,18 +217,20 @@ impl PendingDownload {
 #[tauri::command]
 pub fn begin_download(
     app: AppHandle,
+    window: WebviewWindow,
     downloads: State<'_, Downloads>,
     filename: String,
 ) -> Result<u64, String> {
     let dir = super::commands::get_effective_download_dir(&app);
     downloads
         .lock()?
-        .begin(&dir, &filename)
+        .begin(window.label(), &dir, &filename)
         .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
 pub fn append_download(
+    window: WebviewWindow,
     downloads: State<'_, Downloads>,
     request: Request<'_>,
 ) -> Result<(), String> {
@@ -231,8 +246,7 @@ pub fn append_download(
     let offset = header("x-download-offset")?;
     let mut pending = downloads.lock()?;
     let download = pending
-        .files
-        .get_mut(&id)
+        .get_mut(id, window.label())
         .ok_or("Unduhan sudah berakhir.")?;
 
     let result = match request.body() {
@@ -267,14 +281,14 @@ pub fn append_download(
 
 #[tauri::command]
 pub async fn finish_download(
+    window: WebviewWindow,
     downloads: State<'_, Downloads>,
     id: u64,
     size: u64,
 ) -> Result<(), String> {
     let download = downloads
         .lock()?
-        .files
-        .remove(&id)
+        .take(id, window.label())
         .ok_or("Unduhan sudah berakhir.")?;
     tauri::async_runtime::spawn_blocking(move || download.finish(size))
         .await
@@ -284,8 +298,12 @@ pub async fn finish_download(
 }
 
 #[tauri::command]
-pub fn cancel_download(downloads: State<'_, Downloads>, id: u64) -> Result<(), String> {
-    downloads.lock()?.files.remove(&id);
+pub fn cancel_download(
+    window: WebviewWindow,
+    downloads: State<'_, Downloads>,
+    id: u64,
+) -> Result<(), String> {
+    downloads.lock()?.take(id, window.label());
     Ok(())
 }
 
@@ -300,7 +318,7 @@ mod tests {
         fs::write(&original, b"existing").unwrap();
 
         let mut pending = PendingDownloads::default();
-        let id = pending.begin(dir.path(), "../example.pdf").unwrap();
+        let id = pending.begin("main", dir.path(), "../example.pdf").unwrap();
         let mut download = pending.files.remove(&id).unwrap();
         download.append(0, b"first").unwrap();
         download.append(5, b"second").unwrap();
@@ -322,7 +340,7 @@ mod tests {
     fn rejects_invalid_chunks_and_removes_incomplete_files() {
         let dir = tempfile::tempdir().unwrap();
         let mut pending = PendingDownloads::default();
-        let id = pending.begin(dir.path(), "example.pdf").unwrap();
+        let id = pending.begin("main", dir.path(), "example.pdf").unwrap();
         let mut download = pending.files.remove(&id).unwrap();
         assert!(download.append(1, b"wrong offset").is_err());
         assert!(download.append(0, &vec![0; CHUNK_BYTES + 1]).is_err());
@@ -333,7 +351,7 @@ mod tests {
             0
         );
 
-        let id = pending.begin(dir.path(), "cancelled.pdf").unwrap();
+        let id = pending.begin("main", dir.path(), "cancelled.pdf").unwrap();
         drop(pending.files.remove(&id));
         assert_eq!(
             fs::read_dir(dir.path().join(PARTIALS_DIR)).unwrap().count(),
@@ -348,13 +366,30 @@ mod tests {
         let id = downloads
             .lock()
             .unwrap()
-            .begin(dir.path(), "one.pdf")
+            .begin("main", dir.path(), "one.pdf")
             .unwrap();
         let partial = downloads.lock().unwrap().files[&id].file.path().to_owned();
+        let other_id = downloads
+            .lock()
+            .unwrap()
+            .begin("account-1", dir.path(), "two.pdf")
+            .unwrap();
+        let other_partial = downloads.lock().unwrap().files[&other_id]
+            .file
+            .path()
+            .to_owned();
+        assert!(downloads
+            .lock()
+            .unwrap()
+            .get_mut(other_id, "main")
+            .is_none());
+        assert!(downloads.lock().unwrap().take(other_id, "main").is_none());
         downloads.recover(dir.path()).unwrap();
         assert!(partial.exists());
-        downloads.cancel_all();
+        downloads.cancel_window("main");
         assert!(!partial.exists());
+        assert!(other_partial.exists());
+        downloads.cancel_window("account-1");
 
         let staging = dir.path().join(PARTIALS_DIR);
         let abandoned = staging.join("download-abandoned.part");
@@ -376,7 +411,7 @@ mod tests {
             if n == 2 {
                 fs::remove_dir_all(&dir).unwrap();
             }
-            let id = pending.begin(&dir, &name).unwrap();
+            let id = pending.begin("main", &dir, &name).unwrap();
             let target = pending.files.remove(&id).unwrap().finish(0).unwrap();
             let saved = target.file_name().unwrap().to_str().unwrap();
             assert!(saved.len() <= 255);

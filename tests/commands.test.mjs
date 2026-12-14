@@ -8,10 +8,14 @@ const manifest = read('build.rs');
 const handlers = read('src/lib.rs');
 const runtime = read('assets/injected.js');
 
-test('each web command has a native handler and permission for the main webview', () => {
+test('each web command has a native handler and permission for account webviews', () => {
   const commands = new Set([...runtime.matchAll(/invokeBackend\('([a-z_]+)'/g)].map(match => match[1]));
   assert.ok(commands.has('set_native_theme'));
   assert.ok(commands.has('get_always_on_top'));
+  assert.deepEqual(capability.windows, ['main', 'account-*']);
+  for (const command of ['list_accounts', 'add_account', 'open_account']) {
+    assert.ok(commands.has(command));
+  }
   for (const command of commands) {
     assert.ok(handlers.includes('::' + command + ','), command);
     assert.ok(manifest.includes('"' + command + '"'), command);

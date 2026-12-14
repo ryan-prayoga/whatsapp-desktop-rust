@@ -995,10 +995,10 @@
   }
 
   // --- 17. Settings / Control Center Modal (Clean & Modern, Zero Emojis) ---
-  window.showSettingsModal = function() {
+  window.showSettingsModal = function(keepOpen = false) {
     var existing = document.getElementById('wa-settings-overlay');
     if (existing) {
-      existing.querySelector('#wa-settings-close-x').click();
+      if (!keepOpen) existing.querySelector('#wa-settings-close-x').click();
       return;
     }
 
@@ -1026,6 +1026,21 @@
       '  </div>' +
       '  <button id="wa-settings-close-x" style="background:transparent;border:none;cursor:pointer;padding:6px;border-radius:4px;display:flex;align-items:center;justify-content:center;">' + ICONS.close + '</button>' +
       '</div>' +
+
+      '<section class="wa-modal-card" aria-labelledby="wa-accounts-title" style="display:grid;gap:8px;padding:10px 12px;border-radius:8px;border:1px solid;">' +
+      '  <strong id="wa-accounts-title" class="wa-text-primary" style="font-size:12.5px;">Akun WhatsApp</strong>' +
+      '  <div id="wa-account-controls" hidden>' +
+      '    <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;">' +
+      '      <select id="wa-account-picker" class="wa-card-btn" aria-label="Pilih akun" style="min-width:0;padding:6px;border:1px solid;border-radius:6px;font-size:12px;"></select>' +
+      '      <button type="button" id="wa-account-open" class="wa-card-btn" style="padding:6px 9px;border:1px solid;border-radius:6px;font-size:12px;">Buka akun</button>' +
+      '    </div>' +
+      '    <form id="wa-account-form" style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-top:8px;">' +
+      '      <input id="wa-account-name" class="wa-card-btn" aria-label="Nama akun baru" placeholder="Nama akun baru" maxlength="40" required style="min-width:0;padding:6px;border:1px solid;border-radius:6px;font-size:12px;">' +
+      '      <button type="submit" id="wa-account-add" class="wa-card-btn" style="padding:6px 9px;border:1px solid;border-radius:6px;font-size:12px;">Tambah akun</button>' +
+      '    </form>' +
+      '  </div>' +
+      '  <span id="wa-account-status" class="wa-text-muted" role="status" style="font-size:11px;">Memuat akun…</span>' +
+      '</section>' +
 
       // Section 1: Tema Tampilan
       '<div class="wa-modal-card" style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:8px;border-width:1px;border-style:solid;">' +
@@ -1338,6 +1353,71 @@
 
     window.updateModalUI();
 
+    const accountControls = modal.querySelector('#wa-account-controls');
+    const accountPicker = modal.querySelector('#wa-account-picker');
+    const accountOpen = modal.querySelector('#wa-account-open');
+    const accountForm = modal.querySelector('#wa-account-form');
+    const accountName = modal.querySelector('#wa-account-name');
+    const accountAdd = modal.querySelector('#wa-account-add');
+    const accountStatus = modal.querySelector('#wa-account-status');
+    let currentAccount;
+    let changingAccount = false;
+
+    function syncAccountControls() {
+      accountPicker.disabled = changingAccount;
+      accountName.disabled = changingAccount;
+      accountAdd.disabled = changingAccount;
+      accountOpen.disabled = changingAccount || accountPicker.value === currentAccount;
+    }
+
+    async function loadAccounts() {
+      const { current, supported, accounts } = await invokeBackend('list_accounts');
+      if (!supported) {
+        accountStatus.textContent = 'Beberapa akun memerlukan macOS 14 atau yang lebih baru, Windows, atau Linux.';
+        return;
+      }
+      accountPicker.replaceChildren();
+      for (const account of accounts) {
+        const isCurrent = account.label === current;
+        const option = document.createElement('option');
+        option.value = String(account.id);
+        option.textContent = isCurrent ? account.name + ' (jendela ini)' : account.name;
+        option.selected = isCurrent;
+        accountPicker.append(option);
+        if (isCurrent) currentAccount = option.value;
+      }
+      accountControls.hidden = false;
+      accountStatus.textContent = '';
+      syncAccountControls();
+    }
+
+    async function changeAccount(action) {
+      if (changingAccount) return;
+      changingAccount = true;
+      syncAccountControls();
+      accountStatus.textContent = 'Membuka akun…';
+      try {
+        await action();
+        if (overlay.isConnected) closeSettings();
+      } catch (error) {
+        try { await loadAccounts(); } catch {}
+        accountStatus.textContent = String(error);
+      } finally {
+        changingAccount = false;
+        syncAccountControls();
+      }
+    }
+
+    accountPicker.onchange = syncAccountControls;
+    accountOpen.onclick = function() {
+      changeAccount(() => invokeBackend('open_account', { id: Number(accountPicker.value) }));
+    };
+    accountForm.onsubmit = function(event) {
+      event.preventDefault();
+      changeAccount(() => invokeBackend('add_account', { name: accountName.value }));
+    };
+    loadAccounts().catch(error => { accountStatus.textContent = String(error); });
+
     // Theme Segmented Control Events
     document.getElementById('wa-theme-btn-dark').onclick = function() {
       window.setAppTheme('dark');
@@ -1380,6 +1460,7 @@
     document.getElementById('wa-action-toggle-auto').onclick = function() {
       window.toggleAutoStart().then(() => window.updateModalUI?.());
     };
+
 
     // Folder Actions
     document.getElementById('wa-btn-change-folder').onclick = function() {

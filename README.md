@@ -25,6 +25,7 @@ Setelah memasang dependensi, jalankan `pnpm test` dan `cargo test --locked --man
 
 ## ✨ Fitur Utama
 
+- **Beberapa Akun:** Buka **Pusat Kontrol** dengan `Cmd/Ctrl + ,` atau pilih **Akun WhatsApp…** di tray. Masukkan nama seperti *Kerja*, pilih **Tambah akun**, lalu pindai QR di jendela baru. Pilih akun yang tersimpan dan klik **Buka akun** untuk kembali ke sesinya. Setiap akun punya jendela sendiri. Setelah aplikasi diluncurkan ulang, buka kembali akun tambahan dari daftar. Fitur ini tersedia di Windows, Linux, dan macOS 14 ke atas.
 - **Sesi Login Persisten:** Kredensial dan sesi WhatsApp Web tersimpan rapi di direktori profil lokal pengguna.
 - **Mode Privasi (Anti-Intip):** Tekan `Cmd/Ctrl + Shift + P` untuk menyamarkan (*blur*) pesan, gambar, dan nama kontak di tempat umum. Arahkan mouse ke pesan untuk membacanya.
 - **Always on Top (Pin Window):** Tekan `Cmd/Ctrl + Shift + T` untuk menyematkan jendela agar selalu berada di posisi paling depan.

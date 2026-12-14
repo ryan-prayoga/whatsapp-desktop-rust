@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "Permissions for WhatsApp Desktop",
   "windows": [
-    "main"
+    "main",
+    "account-*"
   ],
   "permissions": [
     "core:default",
@@ -28,7 +29,10 @@
     "allow-pick-download-dir",
     "allow-get-autostart-status",
     "allow-toggle-autostart",
-    "allow-download-and-install-update"
+    "allow-download-and-install-update",
+    "allow-list-accounts",
+    "allow-add-account",
+    "allow-open-account"
   ],
   "remote": {
     "urls": [
