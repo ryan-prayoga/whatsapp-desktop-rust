@@ -1,0 +1,14 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pilihan ikon WhatsApp Desk</title>
+<style>
+*{box-sizing:border-box}body{background:#17171a;color:white;font:15px -apple-system,system-ui;margin:0 auto;max-width:800px;padding:20px}section{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}button{background:none;border:0;color:#eee;font:600 16px system-ui;cursor:pointer;border-radius:14px;padding:3px}button:hover,button.active{background:#37373c}i{display:block;margin:auto;width:100%;max-width:156px;aspect-ratio:1;background-size:200%;border-radius:12%;clip-path:inset(5% round 23%)}h2{font-size:15px;color:#bbbcc3;margin:14px 0 4px}footer{position:sticky;bottom:0;background:#242427fa;padding:10px;text-align:center;border-radius:16px;margin-top:18px}footer i{width:60px}#dock{display:flex;justify-content:center;flex-wrap:wrap}#dock button{font-size:12px;padding:0}dialog{background:#222226;color:white;border:none;border-radius:24px;text-align:center}dialog i{width:min(70vw,440px);max-width:none}dialog::backdrop{background:#000b}dialog button{padding:12px 20px}
+</style><main></main><footer><div id="dock"></div></footer><dialog><div></div><button onclick="show(n-1)">←</button><button onclick="this.parentNode.close()">Tutup</button><button onclick="show(n+1)">→</button></dialog>
+<script>
+const main=document.querySelector('main'),d=document.querySelector('dialog'),dock=document.querySelector('#dock');let n=0
+const num=k=>String(k+1).padStart(2,'0')
+const icon=k=>'<i style="background-image:url('+Math.floor(k/4)+'.png);background-position:'+k%2*100+'% '+Math.floor(k%4/2)*100+'%"></i>'
+function show(k){n=(k+12)%12;d.querySelector('div').innerHTML=icon(n)+num(n);if(!d.open)d.showModal()}
+for(let k=0;k<12;k++){
+if(k%4===0)main.insertAdjacentHTML('beforeend','<h2>'+['Roda gigi','Monogram','Maskot Rust'][k/4]+'</h2><section></section>')
+for(let parent of [main.lastElementChild,dock]){let b=document.createElement('button');b.innerHTML=icon(k)+num(k);b.onclick=()=>show(k);parent.append(b)}}
+document.onkeydown=e=>{if(d.open&&e.key.startsWith('Arrow'))show(n+(e.key==='ArrowRight'?1:-1))}
+</script></html>
