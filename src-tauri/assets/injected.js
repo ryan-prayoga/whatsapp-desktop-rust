@@ -2092,6 +2092,26 @@
       return getComputedStyle(svg).color;
     }
 
+    // Our items sit in WhatsApp's rail containers, whose layout we do not
+    // control, so line a button up by measurement: shift it until its centre
+    // matches the centre of one of WhatsApp's own tabs.
+    let referenceTab = null;
+    function alignToRail(btn) {
+      const tab = referenceTab && referenceTab.isConnected ? referenceTab : findRail()?.tab;
+      if (!btn || !tab) return;
+      const target = tab.getBoundingClientRect();
+      const box = btn.getBoundingClientRect();
+      if (!target.width || !box.width) return;
+      const shift = parseFloat(btn.style.left) || 0;
+      const natural = box.left - shift + box.width / 2;
+      const next = Math.round(target.left + target.width / 2 - natural);
+      if (next !== shift) {
+        btn.style.position = 'relative';
+        btn.style.left = next + 'px';
+      }
+    }
+    window.__waDeskAlignToRail = alignToRail;
+
     function title() {
       const lock = window.getAppLockState?.() || {};
       const keys = (isMac ? 'Cmd' : 'Ctrl') + '+Shift+L';
@@ -2113,6 +2133,8 @@
         const color = iconColor(rail.tab);
         if (color && existing.style.color !== color) existing.style.color = color;
         settle(existing.parentElement, existing, rail);
+        referenceTab = rail.tab;
+        alignToRail(existing);
         return;
       }
       const rail = findRail();
@@ -2145,6 +2167,8 @@
       } else {
         rail.item.after(item);
       }
+      referenceTab = rail.tab;
+      alignToRail(btn);
       window.syncRailLock();
     }
 
@@ -2259,10 +2283,6 @@
       }
       // The lock module may move its item; keep the switcher right before it.
       if (item.nextElementSibling !== lockItem) lockItem.before(item);
-      // Same box as the lock item, so both centre on one column: the rail
-      // may not stretch its items, and a narrower box would sit to the left.
-      const slot = Math.round(lockItem.getBoundingClientRect().width);
-      if (slot && item.style.width !== slot + 'px') item.style.width = slot + 'px';
       // The lock item may carry the space that pushes the bottom group down;
       // move it above the switcher so the two stay together.
       if (lockItem.style.marginTop) {
@@ -2270,6 +2290,7 @@
         lockItem.style.marginTop = '';
       }
       const btn = item.firstElementChild;
+      window.__waDeskAlignToRail?.(btn);
       btn.style.background = account.color;
       btn.style.boxShadow = '0 0 0 2px ' + (dark() ? '#111b21' : '#ffffff');
       btn.querySelector('#wa-rail-account-initial').textContent = initial(account.name);
