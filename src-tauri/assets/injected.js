@@ -177,7 +177,7 @@
     if (target && target.tagName === 'A' && target.href) {
       try {
         var url = new URL(target.href);
-        if (!url.hostname.endsWith('whatsapp.com') && !url.hostname.endsWith('whatsapp.net') && (url.protocol === 'http:' || url.protocol === 'https:')) {
+        if (!/(^|\.)whatsapp\.(com|net)$/i.test(url.hostname) && (url.protocol === 'http:' || url.protocol === 'https:')) {
           e.preventDefault();
           e.stopPropagation();
           invokeBackend('open_external_url', { url: target.href });
@@ -206,12 +206,24 @@
   // --- 8. Always on Top ---
   (function() {
     var isPinned = false;
+    let pinRevision = 0;
+    window.syncPinned = function(value) {
+      pinRevision++;
+      isPinned = !!value;
+      window.updateModalUI?.();
+    };
+    window.refreshPin = function() {
+      const revision = pinRevision;
+      invokeBackend('get_always_on_top').then(value => {
+        if (revision === pinRevision) window.syncPinned(value);
+      }).catch(() => showFloatingToast('Gagal membaca status pin'));
+    };
     window.toggleAlwaysOnTop = function() {
       return invokeBackend('toggle_always_on_top').then(function(state) {
-        isPinned = (state !== null && state !== undefined) ? state : !isPinned;
+        window.syncPinned(state);
         showFloatingToast(isPinned ? 'Always on Top: Aktif' : 'Always on Top: Nonaktif');
         return isPinned;
-      });
+      }).catch(() => showFloatingToast('Gagal mengubah status pin'));
     };
     window.isAlwaysOnTopActive = function() { return isPinned; };
   })();
@@ -219,201 +231,240 @@
   // --- 9. Mute Audio ---
   (function() {
     var isMuted = false;
+    const mutedMedia = new WeakMap();
+    function mute(el) {
+      if (!mutedMedia.has(el)) mutedMedia.set(el, el.muted);
+      el.muted = true;
+    }
+    function restore(el) {
+      if (mutedMedia.has(el)) {
+        el.muted = mutedMedia.get(el);
+        mutedMedia.delete(el);
+      }
+    }
     window.toggleMuteAudio = function() {
       isMuted = !isMuted;
-      document.querySelectorAll('audio, video').forEach(function(el) {
-        el.muted = isMuted;
-      });
+      if (isMuted) document.querySelectorAll('audio, video').forEach(mute);
+      else {
+        document.querySelectorAll('audio, video').forEach(restore);
+      }
       showFloatingToast(isMuted ? 'Audio Notifikasi: Dimatikan' : 'Audio Notifikasi: Diaktifkan');
       return isMuted;
     };
     window.isAudioMuted = function() { return isMuted; };
 
     document.addEventListener('play', function(e) {
-      if (isMuted && e.target && (e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO')) {
-        e.target.muted = true;
+      if (e.target && (e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO')) {
+        if (isMuted) mute(e.target);
+        else restore(e.target);
       }
     }, true);
   })();
 
-  // --- 10. Dock & Tooltip Unread Badge / Dots Indicator ---
+  // --- 10. Dock & Tooltip Unread Badge ---
   (function() {
-    var isBadgeEnabled = true;
-    try {
-      var saved = localStorage.getItem('wa_desk_badge_enabled');
-      if (saved !== null) {
-        isBadgeEnabled = (saved === 'true');
-      }
-    } catch(e) {}
+    let enabled = true;
+    try { enabled = localStorage.getItem('wa_desk_badge_enabled') !== 'false'; } catch (_) {}
 
-    window.isBadgeActive = function() {
-      return isBadgeEnabled;
-    };
-
-    window.toggleBadgeNotification = function() {
-      isBadgeEnabled = !isBadgeEnabled;
-      try {
-        localStorage.setItem('wa_desk_badge_enabled', isBadgeEnabled ? 'true' : 'false');
-      } catch(e) {}
-
-      if (isBadgeEnabled) {
-        showFloatingToast('Indikator Notifikasi: Aktif');
-        checkUnread(true);
-      } else {
-        showFloatingToast('Indikator Notifikasi: Nonaktif');
-        invokeBackend('update_dock_badge', { count: '' });
-      }
-      return isBadgeEnabled;
-    };
-
-    var lastBadge = '';
-
-    function getUnreadCount() {
-      // 1. Check document.title: e.g. "(1) WhatsApp", "(2) WhatsApp", "(•) WhatsApp"
-      var title = document.title || '';
-      var numMatch = title.match(/\(([0-9]+)\)/);
-      if (numMatch && numMatch[1]) {
-        return numMatch[1];
-      }
-      var dotMatch = title.match(/\(([^)]+)\)/);
-      if (dotMatch && dotMatch[1]) {
-        return dotMatch[1];
-      }
-
-      // 2. Check DOM: unread badge spans & chat rows
-      try {
-        var ariaRows = document.querySelectorAll('#pane-side [role="row"], #pane-side [role="listitem"]');
-        var totalFromAria = 0;
-        var hasUnreadRow = false;
-
-        for (var i = 0; i < ariaRows.length; i++) {
-          var aria = ariaRows[i].getAttribute('aria-label') || '';
-          if (/unread|belum dibaca/i.test(aria)) {
-            hasUnreadRow = true;
-            var m = aria.match(/(\d+)\s*(?:pesan belum dibaca|unread message)/i);
-            if (m && m[1]) {
-              totalFromAria += parseInt(m[1], 10);
-            } else {
-              totalFromAria += 1;
-            }
-          }
+    // Never infer an account-wide total from the visible rows of a virtual list.
+    // Use an explicit Chats navigation total, then the WhatsApp title. A visible
+    // unread marker alone can only establish that at least one chat is unread.
+    let countedTitle, clearedTitle;
+    function readBadge() {
+      if (!enabled) return '';
+      const title = document.title.trim();
+      if (title !== clearedTitle) clearedTitle = undefined;
+      const tabs = navigation?.querySelectorAll('[aria-label]') || [];
+      for (const tab of tabs) {
+        const label = tab.getAttribute('aria-label').trim();
+        const count = label.match(/^(?:chats?|obrolan)[,:\s(]+(\d+)\s+(?:unread (?:messages?|chats?)|(?:pesan|chat) belum dibaca)\)?$/i);
+        if (count) {
+          countedTitle = title;
+          clearedTitle = undefined;
+          return String(Number(count[1]) || '');
         }
-
-        if (totalFromAria > 0) {
-          return totalFromAria.toString();
+        // WhatsApp can replace the entire navigation tree after the final read.
+        // Ignore only the unchanged stale title, never a new incoming count.
+        if (countedTitle !== undefined && /^(?:chats?|obrolan)$/i.test(label)) {
+          clearedTitle = countedTitle;
+          countedTitle = undefined;
         }
-
-        // Secondary check: unread count badges inside #pane-side
-        var unreadBadges = document.querySelectorAll(
-          '#pane-side [data-testid="icon-unread-count"], ' +
-          '#pane-side [data-testid="unread-count"], ' +
-          '#pane-side span[aria-label*="unread" i], ' +
-          '#pane-side span[aria-label*="belum dibaca" i]'
-        );
-
-        if (unreadBadges && unreadBadges.length > 0) {
-          var sum = 0;
-          for (var j = 0; j < unreadBadges.length; j++) {
-            var txt = (unreadBadges[j].textContent || '').trim();
-            var n = parseInt(txt, 10);
-            if (!isNaN(n) && n > 0) {
-              sum += n;
-            } else {
-              sum += 1;
-            }
-          }
-          if (sum > 0) return sum.toString();
-        }
-
-        if (hasUnreadRow) {
-          return '•';
-        }
-      } catch(e) {}
-
+      }
+      const match = title.match(/^\((\d+|•)\)\s*WhatsApp(?: Web)?$/i);
+      if (match && title !== clearedTitle) return match[1] === '•' ? '•' : String(Number(match[1]) || '');
+      const markers = document.querySelectorAll(
+        '#pane-side [data-testid="unread-count"], #pane-side [data-testid="icon-unread-count"], ' +
+        '#pane-side span[aria-label*="unread" i], #pane-side span[aria-label*="belum dibaca" i]'
+      );
+      for (const marker of markers) {
+        const label = (marker.getAttribute('aria-label') || '').trim();
+        if (/^(?:[1-9]\d*\s+)?(?:unread messages?|pesan belum dibaca)$/i.test(label) ||
+            (marker.hasAttribute('data-testid') && /^[1-9]\d*$/.test(marker.textContent.trim()))) return '•';
+      }
       return '';
     }
 
-    function checkUnread(force) {
-      if (!isBadgeEnabled) {
-        if (lastBadge !== '') {
-          lastBadge = '';
-          invokeBackend('update_dock_badge', { count: '' });
+    // An empty string is a real command. Undefined means this document has
+    // never confirmed the native state, including after a WebView reload.
+    let confirmed, desired, sending = false, retries = 0, retryTimer;
+    async function flush() {
+      if (sending || desired === confirmed || retryTimer) return;
+      const value = desired;
+      sending = true;
+      let deadline, expired = false;
+      try {
+        if (!window.__TAURI__?.core?.invoke && !window.__TAURI_INTERNALS__?.invoke) {
+          throw new Error('IPC belum siap');
         }
-        return;
-      }
-
-      var badge = getUnreadCount();
-      if (badge !== lastBadge || force) {
-        lastBadge = badge;
-        invokeBackend('update_dock_badge', { count: badge });
+        const request = invokeBackend('update_dock_badge', { count: value });
+        // A timed-out call can still apply its old value in the native layer.
+        // Reconcile it without letting its result confirm a newer request.
+        const complete = () => {
+          if (expired && desired !== value) sync(true);
+        };
+        request.then(complete, complete);
+        await Promise.race([
+          request,
+          new Promise((_, reject) => {
+            deadline = setTimeout(() => {
+              expired = true;
+              reject(new Error('Waktu sinkronisasi badge habis'));
+            }, 900);
+          }),
+        ]);
+        confirmed = value;
+        retries = 0;
+      } catch (error) {
+        confirmed = undefined;
+        if (desired === value && retries < 3) {
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            flush();
+          }, 250 * 2 ** retries++);
+        } else if (desired === value) {
+          console.warn('Sinkronisasi badge gagal', error);
+        }
+      } finally {
+        clearTimeout(deadline);
+        sending = false;
+        if (desired !== value) flush();
       }
     }
 
-    window.triggerBadgeCheck = function() {
-      checkUnread(true);
+    let scheduled, clearCheck;
+    function sync(force = false) {
+      clearTimeout(scheduled);
+      scheduled = null;
+      const next = readBadge();
+      if (force || next !== desired) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+        retries = 0;
+        if (force) confirmed = undefined;
+        // Reassert a transition to zero once, even if the OS silently
+        // dropped the first clear. Never replay a stale value.
+        if (next !== desired) {
+          clearTimeout(clearCheck);
+          if (desired && !next) clearCheck = setTimeout(() => sync(true), 1200);
+        }
+        desired = next;
+        flush();
+      }
+    }
+    function schedule() {
+      if (!scheduled && enabled) scheduled = setTimeout(sync, 32);
+    }
+    window.isBadgeActive = () => enabled;
+    window.toggleBadgeNotification = function() {
+      enabled = !enabled;
+      try { localStorage.setItem('wa_desk_badge_enabled', String(enabled)); } catch (_) {}
+      showFloatingToast('Indikator Notifikasi: ' + (enabled ? 'Aktif' : 'Nonaktif'));
+      sync(true);
+      return enabled;
     };
+    window.triggerBadgeCheck = () => sync(true);
 
-    function attachTitleObserver() {
-      var titleEl = document.querySelector('title');
-      if (titleEl && !titleEl.__wa_observed) {
-        titleEl.__wa_observed = true;
-        new MutationObserver(function() { checkUnread(); })
-          .observe(titleEl, { childList: true, characterData: true, subtree: true });
-        return true;
-      }
-      return false;
+    const observer = new MutationObserver(schedule);
+    let pane, navigation;
+    function bind() {
+      const nextPane = document.getElementById('pane-side');
+      const nextNav = document.querySelector('nav, [role="navigation"]');
+      if (pane === nextPane && navigation === nextNav) return;
+      pane = nextPane;
+      navigation = nextNav;
+      observer.disconnect();
+      const options = { subtree: true, childList: true, characterData: true, attributeFilter: ['aria-label', 'data-testid'] };
+      if (pane) observer.observe(pane, options);
+      if (navigation) observer.observe(navigation, options);
+      schedule();
     }
-
-    function attachListObserver() {
-      var pane = document.getElementById('pane-side') || document.querySelector('[role="grid"]');
-      if (pane && !pane.__wa_observed) {
-        pane.__wa_observed = true;
-        new MutationObserver(function() { checkUnread(); })
-          .observe(pane, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label'] });
-        return true;
-      }
-      return false;
+    function start() {
+      bind();
+      new MutationObserver(schedule).observe(document.head, { subtree: true, childList: true, characterData: true });
+      // Rebind after login/logout or replacement of the chat list.
+      new MutationObserver(records => {
+        if (pane?.isConnected && navigation?.isConnected) return;
+        if ((pane && !pane.isConnected) || (navigation && !navigation.isConnected)) return bind();
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node.nodeType !== 1) continue;
+            const selector = '#pane-side, nav, [role="navigation"]';
+            if (node.matches(selector) || node.querySelector(selector)) return bind();
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+      sync(true);
+      window.addEventListener('focus', window.triggerBadgeCheck);
+      window.addEventListener('pageshow', e => { if (e.persisted) sync(true); });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(true); });
+      // Repair silent native resets even when no DOM mutation follows.
+      setInterval(() => sync(true), 30000);
     }
-
-    if (!attachTitleObserver()) {
-      document.addEventListener('DOMContentLoaded', attachTitleObserver);
-      window.addEventListener('load', attachTitleObserver);
-    }
-
-    document.addEventListener('DOMContentLoaded', attachListObserver);
-    window.addEventListener('load', attachListObserver);
-
-    setInterval(function() {
-      attachTitleObserver();
-      attachListObserver();
-      checkUnread();
-    }, 1200);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+    else start();
   })();
 
   // --- 11. Intercept Blob / PDF Media Downloads ---
   (function() {
     var lastDocName = '';
     var activeDownloads = new Set();
+    let pendingReload = null;
+    let refreshing = false;
+    window.requestChatReload = async function(hard = false) {
+      pendingReload = !!(pendingReload || hard);
+      if (activeDownloads.size) {
+        showFloatingToast('Muat ulang ditunda sampai unduhan selesai');
+        return;
+      }
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        if (pendingReload && window.caches) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map(key => caches.delete(key)));
+        }
+        if (activeDownloads.size) return;
+        if (pendingReload) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('_t', Date.now());
+          window.location.replace(url.href);
+        } else window.location.reload();
+      } catch (error) {
+        pendingReload = null;
+        showFloatingToast('Gagal memuat ulang: ' + error);
+      } finally {
+        refreshing = false;
+      }
+    };
     var downloadChunkSize = 256 * 1024;
 
     document.addEventListener('click', function(e) {
       lastDocName = '';
-      var el = e.target;
-      while (el instanceof Element && el !== document.body) {
-        var title = el.getAttribute('title') || '';
-        var match = title.match(/([a-zA-Z0-9_\-\.\s\(\)]+\.(pdf|docx?|xlsx?|pptx?|txt|csv|rtf|zip|png|jpg))/i);
-        if (match && match[1]) {
-          lastDocName = match[1].trim();
-          break;
-        }
-        var text = el.innerText || '';
-        var m2 = text.match(/([a-zA-Z0-9_\-\.\s\(\)]+\.(pdf|docx?|xlsx?|pptx?|txt|csv|rtf|zip|png|jpg))/i);
-        if (m2 && m2[1]) {
-          lastDocName = m2[1].trim();
-          break;
-        }
-        el = el.parentElement;
-      }
+      const el = e.target.closest?.('[download], [data-testid*="document"], [title]');
+      if (!el) return;
+      const name = el.getAttribute('title') || (el.textContent || '').slice(0, 512);
+      const match = name.match(/[^\\/\n]+\.(?:pdf|docx?|xlsx?|pptx?|txt|csv|rtf|zip|png|jpg)\b/i);
+      if (match) lastDocName = match[0].trim();
     }, true);
 
     async function saveDownload(href, filename) {
@@ -452,6 +503,7 @@
         showFloatingToast('Gagal menyimpan berkas.');
       } finally {
         activeDownloads.delete(href);
+        if (!activeDownloads.size && pendingReload !== null) window.requestChatReload(pendingReload);
         if (reader) reader.releaseLock();
       }
     }
@@ -533,7 +585,7 @@
     } catch (e) {}
 
     // 2. Update native window appearance & WKWebView prefers-color-scheme
-    invokeBackend('set_native_theme', { theme: theme });
+    invokeBackend('set_native_theme', { theme: theme }).catch(console.warn);
 
     // 3. Try to notify internal WhatsApp module
     syncWhatsAppInternalTheme(theme);
@@ -548,7 +600,7 @@
 
     // 5. Reload WhatsApp Web cleanly to let Meta StyleX render 100% natively
     setTimeout(function() {
-      window.location.reload();
+      window.requestChatReload();
     }, 450);
   };
 
@@ -591,7 +643,7 @@
           if (window.syncModalTheme) {
             window.syncModalTheme(e.matches);
           }
-          window.location.reload();
+          window.requestChatReload();
         }
       };
       if (sysMedia.addEventListener) {
@@ -616,15 +668,14 @@
       }
     } catch(e) {}
 
-    invokeBackend('set_native_theme', { theme: currentTheme });
+    invokeBackend('set_native_theme', { theme: currentTheme }).catch(console.warn);
 
     if (window.syncModalTheme) {
       window.syncModalTheme(isDark);
     }
   }
-  initTheme();
-  document.addEventListener('DOMContentLoaded', initTheme);
-  window.addEventListener('load', initTheme);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initTheme, { once: true });
+  else initTheme();
 
   // --- 13. AutoStart & Download Directory IPC Helpers ---
   window.isAutoStartActive = false;
@@ -707,7 +758,16 @@
   // --- 15. Global Keyboard Shortcuts ---
   window.addEventListener('keydown', function(e) {
     var mod = isMac ? e.metaKey : e.ctrlKey;
-    if (mod && e.shiftKey) {
+    if (e.key === 'Escape') {
+      const top = document.getElementById('wa-direct-update-overlay') || document.getElementById('wa-shortcuts-overlay');
+      if (top) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        top.querySelector('#wa-update-modal-close-x, #wa-shortcuts-close-x')?.click();
+        return;
+      }
+    }
+    if (mod && e.shiftKey && e.key !== '+') {
       var k = e.key.toUpperCase();
       if (k === 'P') {
         e.preventDefault();
@@ -745,7 +805,7 @@
       } else if (k === 'R') {
         e.preventDefault();
         showFloatingToast('Memuat ulang chat...');
-        window.location.href = window.location.origin + window.location.pathname + '?_t=' + Date.now();
+        window.requestChatReload(true);
       }
     } else if (mod && (e.key === ',' || e.key === '<')) {
       e.preventDefault();
@@ -762,7 +822,7 @@
     } else if (e.key === 'F5' || (mod && (e.key === 'r' || e.key === 'R') && !e.shiftKey)) {
       e.preventDefault();
       showFloatingToast('Memuat ulang percakapan...');
-      setTimeout(function() { window.location.reload(); }, 200);
+      window.requestChatReload();
     }
   });
 
@@ -919,11 +979,12 @@
     var progressBox = document.getElementById('wa-update-progress-box');
     var statusText = document.getElementById('wa-update-status-text');
 
+    const cancelButton = document.getElementById('wa-btn-update-cancel');
     btnStart.onclick = function() {
       btnStart.disabled = true;
       btnStart.style.opacity = '0.6';
       btnStart.style.cursor = 'not-allowed';
-      document.getElementById('wa-btn-update-cancel').style.display = 'none';
+      cancelButton.style.display = 'none';
       progressBox.style.display = 'flex';
       statusText.textContent = 'Mengunduh dan memasang ' + latestTag + '...';
       showFloatingToast('Mengunduh ' + latestTag + '...');
@@ -937,7 +998,7 @@
         btnStart.disabled = false;
         btnStart.style.opacity = '1';
         btnStart.style.cursor = 'pointer';
-        document.getElementById('wa-btn-update-cancel').style.display = 'inline-block';
+        cancelButton.style.display = 'inline-block';
         statusText.textContent = 'Gagal memasang otomatis: ' + err;
         showFloatingToast('Gagal: ' + err);
       });
@@ -948,7 +1009,7 @@
   window.showSettingsModal = function() {
     var existing = document.getElementById('wa-settings-overlay');
     if (existing) {
-      if (existing.parentNode) existing.parentNode.removeChild(existing);
+      existing.querySelector('#wa-settings-close-x').click();
       return;
     }
 
@@ -1213,6 +1274,7 @@
 
     // --- Synchronize Modal UI States (Badges & Buttons) ---
     window.updateModalUI = function() {
+      if (!overlay.isConnected) return;
       var isThemeDark = currentTheme === 'system'
         ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
         : (currentTheme === 'dark');
@@ -1271,6 +1333,7 @@
       window.syncModalTheme(isThemeDark);
     };
 
+    window.refreshPin();
     // Initial query and populate
     window.checkAutoStartStatus().then(function() {
       if (window.updateModalUI) window.updateModalUI();
@@ -1312,7 +1375,7 @@
       window.updateModalUI();
     };
     document.getElementById('wa-action-toggle-pin').onclick = function() {
-      window.toggleAlwaysOnTop().then(window.updateModalUI);
+      window.toggleAlwaysOnTop().then(() => window.updateModalUI?.());
     };
     document.getElementById('wa-action-toggle-mute').onclick = function() {
       window.toggleMuteAudio();
@@ -1326,7 +1389,7 @@
       };
     }
     document.getElementById('wa-action-toggle-auto').onclick = function() {
-      window.toggleAutoStart().then(window.updateModalUI);
+      window.toggleAutoStart().then(() => window.updateModalUI?.());
     };
 
     // Folder Actions
@@ -1371,20 +1434,11 @@
     };
     document.getElementById('wa-btn-reload-chat').onclick = function() {
       showFloatingToast('Memuat ulang chat...');
-      setTimeout(function() { window.location.reload(); }, 200);
+      window.requestChatReload();
     };
     document.getElementById('wa-btn-hard-refresh').onclick = function() {
       showFloatingToast('Membersihkan cache & memuat ulang...');
-      try {
-        if ('caches' in window) {
-          caches.keys().then(function(names) {
-            names.forEach(function(n) { caches.delete(n); });
-          });
-        }
-      } catch (e) {}
-      setTimeout(function() {
-        window.location.href = window.location.origin + window.location.pathname + '?_t=' + Date.now();
-      }, 300);
+      window.requestChatReload(true);
     };
     document.getElementById('wa-btn-guide-modal').onclick = function() {
       window.showShortcutsGuideModal();

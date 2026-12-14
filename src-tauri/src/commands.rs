@@ -7,70 +7,68 @@ pub fn send_notification(app: AppHandle, title: String, body: String) -> Result<
     use tauri_plugin_notification::NotificationExt;
     app.notification()
         .builder()
-        .title(if title.trim().is_empty() { "WhatsApp Desk" } else { &title })
+        .title(if title.trim().is_empty() {
+            "WhatsApp Desk"
+        } else {
+            &title
+        })
         .body(&body)
         .show()
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn toggle_always_on_top(app: AppHandle) -> Result<bool, String> {
-    if let Some(window) = app.get_webview_window("main") {
-        let current = window.is_always_on_top().unwrap_or(false);
-        let new_state = !current;
-        window.set_always_on_top(new_state).map_err(|e| e.to_string())?;
-        println!("📌 Always on Top set to: {}", new_state);
-        Ok(new_state)
-    } else {
-        Err("Main window not found".to_string())
-    }
+pub fn get_always_on_top(app: AppHandle) -> Result<bool, String> {
+    app.get_webview_window("main")
+        .ok_or("Jendela tidak tersedia")?
+        .is_always_on_top()
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn open_external_url(url: String) -> Result<(), String> {
-    if url.starts_with("http://") || url.starts_with("https://") {
-        #[cfg(target_os = "macos")]
-        {
-            use std::process::Command;
-            let _ = Command::new("open").arg(&url).status();
-            Ok(())
-        }
-        #[cfg(not(target_os = "macos"))]
-        open::that(&url).map_err(|e| e.to_string())
-    } else {
-        Err("Invalid URL protocol".to_string())
+pub fn toggle_always_on_top(app: AppHandle) -> Result<bool, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or("Jendela tidak tersedia")?;
+    let pinned = !window.is_always_on_top().map_err(|e| e.to_string())?;
+    window
+        .set_always_on_top(pinned)
+        .map_err(|e| e.to_string())?;
+    Ok(pinned)
+}
+
+#[tauri::command]
+pub async fn open_external_url(url: String) -> Result<(), String> {
+    let url = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("Invalid URL protocol".into());
     }
+    open::that(url.as_str()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn update_dock_badge(app: AppHandle, count: String) -> Result<(), String> {
-    let count_clean = count.trim();
-
-    // 1. Update System Tray Tooltip
-    if let Some(tray) = app.tray_by_id("main-tray") {
-        let tooltip = if count_clean.is_empty() {
-            "WhatsApp Desk".to_string()
-        } else if count_clean == "•" {
-            "WhatsApp Desk • Pesan belum dibaca".to_string()
-        } else {
-            format!("WhatsApp Desk • {} pesan belum dibaca", count_clean)
-        };
-        let _ = tray.set_tooltip(Some(&tooltip));
+    let count = count.trim();
+    if !matches!(count, "" | "•") && !count.parse::<u64>().is_ok_and(|n| n > 0) {
+        return Err("Jumlah pesan tidak valid".into());
     }
-
-    // 2. Update macOS Dock Badge
     #[cfg(target_os = "macos")]
-    {
-        if let Some(window) = app.get_webview_window("main") {
-            let label = if count_clean.is_empty() {
-                None
-            } else {
-                Some(count_clean.to_string())
-            };
-            let _ = window.set_badge_label(label);
-        }
+    app.get_webview_window("main")
+        .ok_or("Jendela tidak tersedia")?
+        .set_badge_label((!count.is_empty()).then(|| count.to_string()))
+        .map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "linux"))]
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        let tooltip = match count {
+            "" => "WhatsApp Desk".to_string(),
+            "•" => "WhatsApp Desk • Pesan belum dibaca".to_string(),
+            n => format!("WhatsApp Desk • {n} pesan belum dibaca"),
+        };
+        tray.set_tooltip(Some(&tooltip))
+            .map_err(|e| e.to_string())?;
     }
-
+    #[cfg(target_os = "linux")]
+    let _ = app;
     Ok(())
 }
 
@@ -81,10 +79,11 @@ fn get_default_download_dir() -> PathBuf {
 }
 
 fn get_config_path(app: &AppHandle) -> PathBuf {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .unwrap_or_else(|_| dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("whatsapp-desktop-rust"));
+    let dir = app.path().app_config_dir().unwrap_or_else(|_| {
+        dirs::config_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("whatsapp-desktop-rust")
+    });
     dir.join("config.json")
 }
 
@@ -93,9 +92,9 @@ fn load_custom_download_dir(app: &AppHandle) -> Option<PathBuf> {
     if let Ok(data) = fs::read_to_string(path) {
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&data) {
             if let Some(dir) = val.get("download_dir").and_then(|v| v.as_str()) {
-                let trimmed = dir.trim();
-                if !trimmed.is_empty() {
-                    return Some(PathBuf::from(trimmed));
+                let path = PathBuf::from(dir);
+                if path.is_absolute() && (!path.exists() || path.is_dir()) {
+                    return Some(path);
                 }
             }
         }
@@ -120,17 +119,9 @@ pub fn get_effective_download_dir(app: &AppHandle) -> PathBuf {
 
 #[tauri::command]
 pub fn get_download_dir(app: AppHandle) -> String {
-    get_effective_download_dir(&app).to_string_lossy().to_string()
-}
-
-#[tauri::command]
-pub fn set_download_dir(app: AppHandle, path: String) -> Result<String, String> {
-    let p = PathBuf::from(&path);
-    if !p.exists() {
-        fs::create_dir_all(&p).map_err(|e| format!("Gagal membuat direktori: {}", e))?;
-    }
-    save_custom_download_dir(&app, Some(&p))?;
-    Ok(p.to_string_lossy().to_string())
+    get_effective_download_dir(&app)
+        .to_string_lossy()
+        .to_string()
 }
 
 #[tauri::command]
@@ -140,20 +131,27 @@ pub fn reset_download_dir(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn pick_download_dir(app: AppHandle) -> Result<Option<String>, String> {
+pub async fn pick_download_dir(app: AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
-    let folder = app.dialog().file().blocking_pick_folder();
-    if let Some(path) = folder {
-        let path_str = match path {
-            tauri_plugin_dialog::FilePath::Path(p) => p.to_string_lossy().to_string(),
-            tauri_plugin_dialog::FilePath::Url(u) => u.to_file_path().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+            return Ok(None);
         };
-        if !path_str.is_empty() {
-            set_download_dir(app, path_str.clone())?;
-            return Ok(Some(path_str));
+        let path = match folder {
+            tauri_plugin_dialog::FilePath::Path(p) => p,
+            tauri_plugin_dialog::FilePath::Url(u) => {
+                u.to_file_path().map_err(|_| "Lokasi folder tidak valid")?
+            }
+        };
+        if !path.is_absolute() || !path.is_dir() {
+            return Err("Pilih direktori lokal yang valid".into());
         }
-    }
-    Ok(None)
+        let name = path.to_str().ok_or("Nama folder tidak valid")?.to_owned();
+        save_custom_download_dir(&app, Some(&path))?;
+        Ok(Some(name))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -181,49 +179,12 @@ pub fn toggle_autostart(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub fn open_download_dir(app: AppHandle) -> Result<(), String> {
     let dir = get_effective_download_dir(&app);
-    if !dir.exists() {
-        fs::create_dir_all(&dir).map_err(|e| format!("Gagal membuat folder unduhan: {}", e))?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.canonicalize().map_err(|e| e.to_string())?;
+    if !path.is_dir() {
+        return Err("Lokasi unduhan bukan direktori".into());
     }
-    println!("📁 Membuka folder unduhan: {:?}", dir);
-
-    #[cfg(target_os = "macos")]
-    {
-        use std::process::Command;
-        let dir_str = dir.to_string_lossy().to_string();
-
-        let apple_script = format!(
-            "tell application \"Finder\"\nactivate\nopen POSIX file \"{}\"\nend tell",
-            dir_str
-        );
-        let status = Command::new("osascript")
-            .arg("-e")
-            .arg(&apple_script)
-            .status();
-
-        if let Ok(s) = status {
-            if s.success() {
-                return Ok(());
-            }
-        }
-
-        let fallback_status = Command::new("open")
-            .arg("-a")
-            .arg("Finder")
-            .arg(&dir)
-            .status();
-
-        if let Ok(s) = fallback_status {
-            if s.success() {
-                return Ok(());
-            }
-        }
-
-        let _ = Command::new("open").arg(&dir).status();
-        return Ok(());
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    open::that(&dir).map_err(|e| e.to_string())
+    open::that(path).map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -265,7 +226,10 @@ pub async fn download_and_install_update(
         return Err("Pembaruan hanya dapat dipasang dari paket rilis.".into());
     }
 
-    let _install = install.0.try_lock().map_err(|_| "Pembaruan sedang dipasang.")?;
+    let _install = install
+        .0
+        .try_lock()
+        .map_err(|_| "Pembaruan sedang dipasang.")?;
     let mut update = available_update(&app)
         .await?
         .filter(|update| update.version == expected_version)
@@ -295,4 +259,3 @@ pub fn set_native_theme(app: AppHandle, theme: String) -> Result<(), String> {
     }
     Ok(())
 }
-

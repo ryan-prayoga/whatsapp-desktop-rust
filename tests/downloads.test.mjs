@@ -9,6 +9,18 @@ const downloads = script.slice(script.indexOf('  // --- 11.'), script.indexOf(' 
 
 function fixture() {
   const listeners = {};
+  const events = [];
+  const window = {
+    location: {
+      href: 'https://web.whatsapp.com/?keep=1',
+      reload() { events.push('reload'); },
+      replace(url) { events.push(new URL(url).searchParams.get('keep')); },
+    },
+    caches: {
+      async keys() { return ['chat']; },
+      async delete(key) { await nextTurn(); events.push(key); },
+    },
+  };
   const saved = [];
   const transfers = new Map();
   let folder = 'initial';
@@ -43,7 +55,8 @@ function fixture() {
         if (!capture) listeners[name] = handler;
       },
     },
-    window: {},
+    window,
+    caches: window.caches,
     fetch,
     showFloatingToast() {},
     console,
@@ -63,6 +76,7 @@ function fixture() {
         case 'finish_download': {
           const transfer = transfers.get(args.id);
           assert.equal(args.size, transfer.size);
+          events.push('finished');
           saved.push({
             folder: transfer.folder,
             filename: transfer.filename,
@@ -79,7 +93,7 @@ function fixture() {
   });
 
   return {
-    saved,
+    saved, events, reload: window.requestChatReload,
     url: ObjectURL,
     selectFolder(value) { folder = value; },
     click(href, filename) { new Anchor(href, filename).click(); },
@@ -127,6 +141,22 @@ test('downloading the same URL again after completion uses the new destination a
     app.click(url, 'renamed.pdf');
     await nextTurn();
     assert.deepEqual(app.saved[1], { folder: 'other', filename: 'renamed.pdf', bytes: pdf });
+  } finally {
+    app.url.revokeObjectURL(url);
+  }
+});
+
+test('reload waits for downloads and hard refresh awaits cache eviction', async () => {
+  const app = fixture();
+  const url = app.url.createObjectURL(new Blob(['sample']));
+  try {
+    app.click(url, 'invoice.pdf');
+    await app.reload(true);
+    await app.reload(false);
+    assert.deepEqual(app.events, []);
+    await nextTurn();
+    await nextTurn();
+    assert.deepEqual(app.events, ['finished', 'chat', '1']);
   } finally {
     app.url.revokeObjectURL(url);
   }

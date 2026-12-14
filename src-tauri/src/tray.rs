@@ -8,11 +8,35 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let show_i = MenuItem::with_id(app, "show", "Buka WhatsApp", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let pin_i = MenuItem::with_id(app, "pin", "Always on Top", true, Some("CmdOrCtrl+Shift+T"))?;
-    let privacy_i = MenuItem::with_id(app, "privacy", "Mode Privasi", true, Some("CmdOrCtrl+Shift+P"))?;
-    let mute_i = MenuItem::with_id(app, "mute", "Senyapkan Audio", true, Some("CmdOrCtrl+Shift+M"))?;
+    let privacy_i = MenuItem::with_id(
+        app,
+        "privacy",
+        "Mode Privasi",
+        true,
+        Some("CmdOrCtrl+Shift+P"),
+    )?;
+    let mute_i = MenuItem::with_id(
+        app,
+        "mute",
+        "Senyapkan Audio",
+        true,
+        Some("CmdOrCtrl+Shift+M"),
+    )?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let download_i = MenuItem::with_id(app, "downloads", "Buka Folder Unduhan", true, Some("CmdOrCtrl+Shift+D"))?;
-    let reload_i = MenuItem::with_id(app, "reload", "Muat Ulang Chat", true, Some("CmdOrCtrl+Shift+R"))?;
+    let download_i = MenuItem::with_id(
+        app,
+        "downloads",
+        "Buka Folder Unduhan",
+        true,
+        Some("CmdOrCtrl+Shift+D"),
+    )?;
+    let reload_i = MenuItem::with_id(
+        app,
+        "reload",
+        "Muat Ulang Chat",
+        true,
+        Some("CmdOrCtrl+Shift+R"),
+    )?;
     let sep3 = PredefinedMenuItem::separator(app)?;
     let quit_i = MenuItem::with_id(app, "quit", "Keluar", true, Some("CmdOrCtrl+Q"))?;
 
@@ -32,7 +56,13 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         ],
     )?;
 
-    let icon = app.default_window_icon().cloned().ok_or("No default icon found")?;
+    #[cfg(target_os = "macos")]
+    let icon = tauri::include_image!("icons/tray-macos.png");
+    #[cfg(not(target_os = "macos"))]
+    let icon = app
+        .default_window_icon()
+        .cloned()
+        .ok_or("No default icon found")?;
 
     let _tray = TrayIconBuilder::with_id("main-tray")
         .icon(icon)
@@ -44,20 +74,26 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             "show" => {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.show();
+                    let _ = win.unminimize();
                     let _ = win.set_focus();
                 }
             }
             "pin" => {
-                let _ = crate::commands::toggle_always_on_top(app.clone());
+                if let (Ok(pinned), Some(win)) = (
+                    crate::commands::toggle_always_on_top(app.clone()),
+                    app.get_webview_window("main"),
+                ) {
+                    let _ = win.eval(format!("window.syncPinned?.({pinned})"));
+                }
             }
             "privacy" => {
                 if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.eval("if (window.togglePrivacyMode) window.togglePrivacyMode();");
+                    let _ = win.eval("if (window.togglePrivacyMode) window.togglePrivacyMode(); window.updateModalUI?.();");
                 }
             }
             "mute" => {
                 if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.eval("if (window.toggleMuteAudio) window.toggleMuteAudio();");
+                    let _ = win.eval("if (window.toggleMuteAudio) window.toggleMuteAudio(); window.updateModalUI?.();");
                 }
             }
             "downloads" => {
@@ -65,7 +101,7 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
             "reload" => {
                 if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.eval("window.location.reload();");
+                    let _ = win.eval("window.requestChatReload?.(true);");
                 }
             }
             "quit" => {
@@ -83,6 +119,7 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 let app = tray.app_handle();
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.show();
+                    let _ = win.unminimize();
                     let _ = win.set_focus();
                 }
             }

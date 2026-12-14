@@ -66,12 +66,8 @@ impl Downloads {
 impl PendingDownloads {
     fn prepare_directory(&mut self, dir: &Path) -> io::Result<PathBuf> {
         let dir = dir.canonicalize()?;
-        if self.initialized_dirs.contains(&dir) {
-            return Ok(dir);
-        }
-
-        // Single-instance startup owns recovery for previously interrupted transfers.
         let staging = dir.join(PARTIALS_DIR);
+        // Validate on every transfer. Only sweep old files once per directory.
         match fs::symlink_metadata(&staging) {
             Ok(metadata) if !metadata.is_dir() => {
                 return Err(io::Error::new(
@@ -79,6 +75,7 @@ impl PendingDownloads {
                     "Folder unduhan sementara tidak valid",
                 ));
             }
+            Ok(_) if self.initialized_dirs.contains(&dir) => return Ok(dir),
             Ok(_) => {
                 for entry in fs::read_dir(&staging)? {
                     let entry = entry?;
@@ -173,17 +170,29 @@ impl PendingDownload {
             .and_then(|stem| stem.to_str())
             .unwrap_or("download");
         let extension = name.extension().and_then(|ext| ext.to_str());
-        let mut target = dir.join(name);
-
-        for counter in 1.. {
+        for counter in 0u64.. {
+            let suffix = if counter == 0 {
+                String::new()
+            } else {
+                format!(" ({counter})")
+            };
+            let ext = extension.map(|v| format!(".{v}")).unwrap_or_default();
+            let limit = 255usize.saturating_sub(suffix.len() + ext.len());
+            let mut end = stem.len().min(limit);
+            while !stem.is_char_boundary(end) {
+                end -= 1;
+            }
+            if end == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Nama berkas terlalu panjang",
+                ));
+            }
+            let target = dir.join(format!("{}{suffix}{ext}", &stem[..end]));
             match self.file.persist_noclobber(&target) {
                 Ok(_) => return Ok(target),
                 Err(err) if err.error.kind() == io::ErrorKind::AlreadyExists => {
                     self.file = err.file;
-                    target = match extension {
-                        Some(ext) => dir.join(format!("{stem} ({counter}).{ext}")),
-                        None => dir.join(format!("{stem} ({counter})")),
-                    };
                 }
                 Err(err) => return Err(err.error),
             }
@@ -355,5 +364,23 @@ mod tests {
         Downloads::default().recover(dir.path()).unwrap();
         assert!(!abandoned.exists());
         assert!(unrelated.exists());
+    }
+
+    #[test]
+    fn recreates_staging_and_preserves_long_unicode_duplicates() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("folder");
+        let mut pending = PendingDownloads::default();
+        let name = format!("{}x.pdf", "é".repeat(125));
+        for n in 0..3 {
+            if n == 2 {
+                fs::remove_dir_all(&dir).unwrap();
+            }
+            let id = pending.begin(&dir, &name).unwrap();
+            let target = pending.files.remove(&id).unwrap().finish(0).unwrap();
+            let saved = target.file_name().unwrap().to_str().unwrap();
+            assert!(saved.len() <= 255);
+            assert!(saved.ends_with(if n == 1 { " (1).pdf" } else { ".pdf" }));
+        }
     }
 }

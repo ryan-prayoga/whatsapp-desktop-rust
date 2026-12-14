@@ -40,7 +40,7 @@ pub fn run() {
         downloads::finish_download,
         downloads::cancel_download,
         commands::get_download_dir,
-        commands::set_download_dir,
+        commands::get_always_on_top,
         commands::reset_download_dir,
         commands::pick_download_dir,
         commands::get_autostart_status,
@@ -148,10 +148,8 @@ pub fn run() {
         // 4. Window Events: Close-to-Hide behavior (Cmd+W or red button hides instead of quitting)
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                #[cfg(not(target_os = "linux"))]
-                {
+                if window.app_handle().tray_by_id("main-tray").is_some() && window.hide().is_ok() {
                     api.prevent_close();
-                    let _ = window.hide();
                 }
             }
         })
