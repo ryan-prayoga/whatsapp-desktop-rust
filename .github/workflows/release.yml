@@ -103,9 +103,9 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'WhatsApp Desk ${{ github.ref_name }} (macOS, Windows, Linux)'
           releaseBody: |
-            - Beberapa akun WhatsApp, masing-masing di jendela dan sesi login sendiri, ditandai warna dan nama akun.
-            - Pindah akun dengan Cmd/Ctrl+1…9, menu Window (macOS), atau tray.
-            - Jumlah pesan belum dibaca per akun di tray dan Pusat Kontrol.
+            - Beberapa akun WhatsApp, masing-masing di jendela dan sesi login sendiri, ditandai tombol akun di bilah kiri dan nama akun di judul jendela.
+            - Pindah akun dengan Cmd/Ctrl+1…9, tombol akun di bilah kiri WhatsApp, menu Window (macOS), atau tray.
+            - Jumlah pesan belum dibaca per akun di tray, tombol akun, dan Pusat Kontrol.
             - Ganti nama, ubah urutan, dan hapus akun; menghapus akun juga menghapus sesi login-nya.
             - Akun tambahan dibuka di latar saat aplikasi mulai agar notifikasinya tetap masuk; notifikasi menyebut nama akunnya.
             - Tema, badge, Mode Privasi, dan senyap audio berlaku untuk semua akun.

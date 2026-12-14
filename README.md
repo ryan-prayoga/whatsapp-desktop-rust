@@ -25,8 +25,8 @@ Setelah memasang dependensi, jalankan `pnpm test` dan `cargo test --locked --man
 
 ## ✨ Fitur Utama
 
-- **Beberapa Akun:** Buka **Pusat Kontrol** (`Cmd/Ctrl + ,`) atau pilih **Kelola Akun…** di tray, masukkan nama seperti *Kerja*, pilih **Tambah akun**, lalu pindai QR di jendela baru. Setiap akun punya jendela dan sesi login sendiri, ditandai garis warna di tepi atas dan namanya di judul jendela.
-  - **Pindah akun:** `Cmd/Ctrl + 1…9`, menu **Window** (macOS), atau daftar akun di tray. Jumlah pesan belum dibaca tampil per akun di tray dan di Pusat Kontrol; badge Dock menjumlahkan semua akun.
+- **Beberapa Akun:** Buka **Pusat Kontrol** (`Cmd/Ctrl + ,`) atau pilih **Kelola Akun…** di tray, masukkan nama seperti *Kerja*, pilih **Tambah akun**, lalu pindai QR di jendela baru. Setiap akun punya jendela dan sesi login sendiri, ditandai tombol berinisial di bilah kiri WhatsApp dan namanya di judul jendela.
+  - **Pindah akun:** `Cmd/Ctrl + 1…9`, klik tombol berinisial di bilah kiri, menu **Window** (macOS), atau daftar akun di tray. Jumlah pesan belum dibaca tampil per akun di tray, di tombol akun, dan di Pusat Kontrol; badge Dock menjumlahkan semua akun.
   - **Kelola:** ganti nama, ubah urutan (menentukan shortcut), dan hapus akun dari Pusat Kontrol. Menghapus akun menutup jendelanya dan menghapus sesi login-nya dari perangkat. Akun utama tidak bisa dihapus.
   - **Saat aplikasi dibuka**, akun tambahan ikut dibuka di latar agar notifikasinya tetap masuk (bisa dimatikan di Pusat Kontrol). Notifikasi menyebut nama akunnya.
   - Tema, indikator jumlah belum dibaca, Mode Privasi, dan senyap audio berlaku untuk semua akun sekaligus.
