@@ -85,14 +85,22 @@ async function diagnose(engine) {
       await check('actionLabels', 'WhatsApp', '<div role="row" aria-label="Mark as unread"></div>'.repeat(6));
       await check('zero', '(0) WhatsApp', '');
       await check('otherTitle', 'WhatsApp (Beta)', '');
-      await check('dot', 'WhatsApp', '<span aria-label="2 pesan belum dibaca">2</span>');
+      await check('dotTitle', '(•) WhatsApp', '');
+      await check('labelOnly', 'WhatsApp', '<span aria-label="Unread messages"></span>');
+      await check('staleMarker', 'WhatsApp', '<span hidden data-testid="unread-count">6</span>');
+      await check('rowOnly', 'WhatsApp', '<span aria-label="2 pesan belum dibaca">2</span>');
+      window.dispatchEvent(new Event('focus'));
+      await new Promise(r => setTimeout(r, 100));
+      results.focusAfterClear = sessionStorage.nativeBadge;
+      await check('freshCount', '(3) WhatsApp', '<span data-testid="unread-count">6</span>');
+      await check('clearWithMarker', 'WhatsApp', '<span data-testid="unread-count">6</span>');
       window.toggleBadgeNotification();
       await check('disabled', '(6) WhatsApp', '');
       window.toggleBadgeNotification();
       await check('enabled', '(6) WhatsApp', '');
       return results;
     });
-    assert.deepEqual(cases, {normalSix:'6',normalClear:'',staleTitle:'',navSix:'6',readElsewhere:'',newTitle:'7',actionLabels:'',zero:'',otherTitle:'',dot:'•',disabled:'',enabled:'6'});
+    assert.deepEqual(cases, {normalSix:'6',normalClear:'',staleTitle:'',navSix:'6',readElsewhere:'',newTitle:'7',actionLabels:'',zero:'',otherTitle:'',dotTitle:'',labelOnly:'',staleMarker:'',rowOnly:'',focusAfterClear:'',freshCount:'3',clearWithMarker:'',disabled:'',enabled:'6'});
     await title('WhatsApp');
     const ui = await page.evaluate(async () => {
       const wait = () => new Promise(r => setTimeout(r, 50));
@@ -137,7 +145,7 @@ async function diagnose(engine) {
       const query = document.querySelectorAll.bind(document);
       let scans = 0;
       document.querySelectorAll = sel => {
-        if (sel.startsWith('#pane-side [data-testid=')) scans++;
+        if (sel.includes('#pane-side')) scans++;
         return query(sel);
       };
       const results = [];
@@ -167,7 +175,7 @@ async function diagnose(engine) {
       return {results, idleScans: scans, idleCalls: badges.length - before};
     });
     assert.deepEqual(errors, []);
-    assert.ok(perf.results.every(test => test.scans === 1));
+    assert.ok(perf.results.every(test => test.scans === 0));
     assert.equal(perf.idleScans, 0);
     console.log(JSON.stringify({ engine, version: browser.version(), reload, lostClear, cases, perf }, null, 2));
   } finally { await browser.close(); }

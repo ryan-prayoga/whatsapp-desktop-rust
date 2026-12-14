@@ -2,6 +2,10 @@
 
 14 Desember 2026 · main · basis aaccd80 · macOS arm64 · Rust 1.90.0 · Node 20.19.0
 
+## Regresi titik merah pada Dock
+
+Pada kode awal, uji WebKit mereproduksi enam kasus yang memunculkan titik tanpa angka global. Kasus ini meliputi simbol di judul, label aksesibilitas, elemen tersembunyi, jumlah di baris chat, pemulihan fokus dan penanda yang tertinggal setelah jumlah global hilang. [Uji browser](qc/badge-perf.cjs) kini mengharuskan badge kosong dalam keenam kasus dan tetap mengharuskan angka 3 muncul jika judul menunjukkan 3. Runtime tidak lagi memindai daftar chat untuk menentukan badge. Keenam kasus lulus di WebKit dan Chromium. Pada masing-masing ukuran daftar simulasi, 700 mutasi label tidak memicu pemindaian daftar. Build bertanda tangan dari basis 6c0e19a dengan perbaikan badge dipasang terpisah dari pekerjaan multiakun. Setelah aplikasi dibuka, pemeriksaan aksesibilitas Dock menunjukkan AXStatusLabel kosong. Pengujian ini tidak mengirim pesan ke akun nyata.
+
 ## Verifikasi setelah perbaikan terakhir · 14 Desember 2026
 
 Build lokal macOS arm64 versi 0.2.9 sudah dipasang di /Applications. Instalasi sebelumnya dicadangkan. Tidak ada perubahan manual pada daftar izin Keychain. Rilis publik belum dijalankan.
@@ -44,9 +48,9 @@ Pada build awal, JavaScript memulai setiap dokumen dengan status kosong. Setelah
 | Judul masih 6, tab Chat menunjukkan nol atau kehilangan angka sesudah menampilkan 6 | Badge kosong. Ketika judul baru menunjukkan 7, badge mengikuti 7. |
 | Enam tindakan “Mark as unread”, judul (0) atau (Beta) | Tidak ada angka palsu. |
 | Indikator dimatikan lalu diaktifkan | Badge kosong saat dimatikan dan kembali mengikuti sumber saat diaktifkan. |
-| Hanya tersedia penanda pesan pada baris yang terlihat | Aplikasi menampilkan titik tanpa mengarang total dari daftar virtual. |
+| Hanya tersedia penanda pesan pada baris yang terlihat | Badge kosong jika tidak ada angka global. |
 
-**Batas akurasi** — Urutan sumber adalah jumlah eksplisit tab Chat dalam bahasa Indonesia atau Inggris, judul WhatsApp, lalu penanda unread pada daftar. Angka mengikuti indikator WhatsApp Web yang dapat mewakili chat, bukan selalu jumlah pesan. Jika judul tertinggal dan tidak ada indikator global lain, aplikasi tidak dapat memastikan semua chat sudah dibaca. Satu baris yang sudah dibaca tidak membuktikan nol untuk seluruh akun. Uji judul tertinggal menggunakan sinyal tambahan dari tab Chat. Perubahan struktur halaman, bahasa, arsip, chat dibisukan, sinkronisasi ponsel dan sleep perlu diuji di akun aktif.
+**Batas akurasi** — Urutan sumber adalah jumlah eksplisit tab Chat dalam bahasa Indonesia atau Inggris, kemudian judul WhatsApp. Angka mengikuti indikator WhatsApp Web yang dapat mewakili chat, bukan selalu jumlah pesan. Jika judul tertinggal dan tidak ada indikator global lain, aplikasi tidak dapat memastikan semua chat sudah dibaca. Satu baris yang sudah dibaca tidak membuktikan nol untuk seluruh akun. Uji judul tertinggal menggunakan sinyal tambahan dari tab Chat. Perubahan struktur halaman, bahasa, arsip, chat dibisukan, sinkronisasi ponsel dan sleep perlu diuji di akun aktif.
 
 ## Performa
 

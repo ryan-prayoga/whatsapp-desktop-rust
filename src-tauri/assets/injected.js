@@ -266,9 +266,12 @@
     let enabled = true;
     try { enabled = localStorage.getItem('wa_desk_badge_enabled') !== 'false'; } catch (_) {}
 
-    // Never infer an account-wide total from the visible rows of a virtual list.
-    // Use an explicit Chats navigation total, then the WhatsApp title. A visible
-    // unread marker alone can only establish that at least one chat is unread.
+    // Only a numeric total can set the Dock badge. The virtual chat list can
+    // retain hidden markers and accessibility labels after the final read.
+    function numericBadge(value) {
+      const count = Number(value);
+      return Number.isSafeInteger(count) && count > 0 ? String(count) : '';
+    }
     let countedTitle, clearedTitle;
     function readBadge() {
       if (!enabled) return '';
@@ -281,7 +284,7 @@
         if (count) {
           countedTitle = title;
           clearedTitle = undefined;
-          return String(Number(count[1]) || '');
+          return numericBadge(count[1]);
         }
         // WhatsApp can replace the entire navigation tree after the final read.
         // Ignore only the unchanged stale title, never a new incoming count.
@@ -290,18 +293,8 @@
           countedTitle = undefined;
         }
       }
-      const match = title.match(/^\((\d+|•)\)\s*WhatsApp(?: Web)?$/i);
-      if (match && title !== clearedTitle) return match[1] === '•' ? '•' : String(Number(match[1]) || '');
-      const markers = document.querySelectorAll(
-        '#pane-side [data-testid="unread-count"], #pane-side [data-testid="icon-unread-count"], ' +
-        '#pane-side span[aria-label*="unread" i], #pane-side span[aria-label*="belum dibaca" i]'
-      );
-      for (const marker of markers) {
-        const label = (marker.getAttribute('aria-label') || '').trim();
-        if (/^(?:[1-9]\d*\s+)?(?:unread messages?|pesan belum dibaca)$/i.test(label) ||
-            (marker.hasAttribute('data-testid') && /^[1-9]\d*$/.test(marker.textContent.trim()))) return '•';
-      }
-      return '';
+      const match = title.match(/^\((\d+)\)\s*WhatsApp(?: Web)?$/i);
+      return match && title !== clearedTitle ? numericBadge(match[1]) : '';
     }
 
     // An empty string is a real command. Undefined means this document has
@@ -385,31 +378,27 @@
     window.triggerBadgeCheck = () => sync(true);
 
     const observer = new MutationObserver(schedule);
-    let pane, navigation;
+    const navSelector = 'nav, [role="navigation"]';
+    let navigation;
     function bind() {
-      const nextPane = document.getElementById('pane-side');
-      const nextNav = document.querySelector('nav, [role="navigation"]');
-      if (pane === nextPane && navigation === nextNav) return;
-      pane = nextPane;
-      navigation = nextNav;
+      const next = document.querySelector(navSelector);
+      if (navigation === next) return;
+      navigation = next;
       observer.disconnect();
-      const options = { subtree: true, childList: true, characterData: true, attributeFilter: ['aria-label', 'data-testid'] };
-      if (pane) observer.observe(pane, options);
-      if (navigation) observer.observe(navigation, options);
+      if (navigation) {
+        observer.observe(navigation, { subtree: true, childList: true, attributeFilter: ['aria-label'] });
+      }
       schedule();
     }
     function start() {
       bind();
       new MutationObserver(schedule).observe(document.head, { subtree: true, childList: true, characterData: true });
-      // Rebind after login/logout or replacement of the chat list.
       new MutationObserver(records => {
-        if (pane?.isConnected && navigation?.isConnected) return;
-        if ((pane && !pane.isConnected) || (navigation && !navigation.isConnected)) return bind();
+        if (navigation?.isConnected) return;
+        if (navigation) return bind();
         for (const record of records) {
           for (const node of record.addedNodes) {
-            if (node.nodeType !== 1) continue;
-            const selector = '#pane-side, nav, [role="navigation"]';
-            if (node.matches(selector) || node.querySelector(selector)) return bind();
+            if (node.nodeType === 1 && (node.matches(navSelector) || node.querySelector(navSelector))) return bind();
           }
         }
       }).observe(document.body, { childList: true, subtree: true });
@@ -859,7 +848,7 @@
       { key: modName + ' + Shift + P', desc: 'Mode Privasi (Sensor pesan & media)' },
       { key: modName + ' + Shift + T', desc: 'Pin Jendela (Always on Top)' },
       { key: modName + ' + Shift + M', desc: 'Senyapkan Audio Notifikasi' },
-      { key: modName + ' + Shift + N', desc: 'Toggle Indikator Notifikasi (Badge/Dots)' },
+      { key: modName + ' + Shift + N', desc: 'Toggle Jumlah belum dibaca di Dock' },
       { key: modName + ' + Shift + S', desc: 'Toggle Buka saat Komputer Nyala' },
       { key: modName + ' + Shift + D', desc: 'Buka Folder Unduhan Berkas' },
       { key: modName + ' + R  /  F5', desc: 'Muat Ulang Tampilan Chat' },
@@ -1104,14 +1093,14 @@
       '    </div>' +
       '  </div>' +
 
-      // Card 4: Titik & Total Notif
+      // Card 4: Jumlah Belum Dibaca
       '  <div class="wa-modal-card" style="padding:10px 12px;border-radius:8px;border-width:1px;border-style:solid;display:flex;flex-direction:column;justify-content:space-between;gap:8px;">' +
       '    <div>' +
       '      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">' +
-      '        <div style="display:flex;align-items:center;gap:6px;"><span class="wa-icon-accent">' + ICONS.bell + '</span><strong class="wa-text-primary" style="font-size:12.5px;">Titik & Total Notif</strong></div>' +
+      '        <div style="display:flex;align-items:center;gap:6px;"><span class="wa-icon-accent">' + ICONS.bell + '</span><strong class="wa-text-primary" style="font-size:12.5px;">Jumlah Belum Dibaca</strong></div>' +
       '        <span id="wa-badge-dots" style="font-size:10px;padding:2px 6px;border-radius:4px;font-weight:600;">...</span>' +
       '      </div>' +
-      '      <div class="wa-text-muted" style="font-size:11px;margin-top:4px;">Tampilkan unread di Dock dan tooltip.</div>' +
+      '      <div class="wa-text-muted" style="font-size:11px;margin-top:4px;">Tampilkan jumlah yang terkonfirmasi di Dock dan tooltip.</div>' +
       '    </div>' +
       '    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:2px;">' +
       '      <span class="wa-text-muted" style="font-size:10px;font-family:monospace;">' + modName + '+Shift+N</span>' +

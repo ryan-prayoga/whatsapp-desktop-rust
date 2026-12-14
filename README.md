@@ -30,7 +30,7 @@ Setelah memasang dependensi, jalankan `pnpm test` dan `cargo test --locked --man
 - **Always on Top (Pin Window):** Tekan `Cmd/Ctrl + Shift + T` untuk menyematkan jendela agar selalu berada di posisi paling depan.
 - **Mute Audio Seketika:** Tekan `Cmd/Ctrl + Shift + M` untuk mematikan/menyalakan semua audio notifikasi chat.
 - **Penyimpanan Unduhan Chat Permanen:** Tindakan unduh menyimpan berkas, gambar, dan PDF ke `Downloads/WhatsApp Downloads` atau folder pilihan pengguna. Membuka pratinjau PDF hanya menampilkan dokumen.
-- **Badge Unread di Dock (macOS):** Badge mengikuti indikator WhatsApp Web. Titik muncul jika ada pesan belum dibaca tetapi jumlah total tidak tersedia.
+- **Badge Unread di Dock (macOS):** Badge hanya menampilkan jumlah positif dari tab Chat atau judul WhatsApp Web. Jika angkanya nol atau tidak tersedia, badge dikosongkan.
 - **Menu Bar & Tray Icon:** Menu bar native Cocoa di macOS (`Cmd+C`, `Cmd+V`, `Cmd+A`, `Cmd+Z`) dan System Tray terintegrasi di semua platform.
 - **Pencegatan Link Eksternal:** Tautan tautan luar otomatis dibuka di browser default sistem tanpa mengganggu jendela WhatsApp.
 - **Proteksi Single-Instance:** Mencegah aplikasi terbuka ganda. Membuka aplikasi lagi akan langsung memfokuskan jendela yang sudah aktif.
