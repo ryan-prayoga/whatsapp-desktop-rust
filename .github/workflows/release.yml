@@ -103,9 +103,8 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'WhatsApp Desk ${{ github.ref_name }} (macOS, Windows, Linux)'
           releaseBody: |
-            - macOS: banner notifikasi kembali muncul setelah aplikasi dibuka ulang. Di v0.3.2 sebagian pesan baru masuk ke Notification Center tanpa banner.
-            - Klik notifikasi lama tidak lagi membuka chat dari notifikasi yang lebih baru.
-            - Badge pesan belum dibaca juga membaca tab Chats pada tata letak WhatsApp saat ini.
+            - macOS: bunyi notifikasi tidak lagi muncul sebagai "Now Playing" di Control Center dan aplikasi notch.
+            - Senyapkan Audio sekarang juga menyenyapkan bunyi notifikasi pesan.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
