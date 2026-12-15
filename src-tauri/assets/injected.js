@@ -509,6 +509,71 @@
     };
     window.isAudioMuted = function() { return isMuted; };
 
+    // WhatsApp's notification tone is a short file played by a detached
+    // <audio>. WebKit lists any playing element as "Now Playing" in macOS, so
+    // play the tone through Web Audio, which it leaves out. Voice notes, video
+    // and ringtones keep their element, as does the tone if this fails.
+    const nativePlay = HTMLMediaElement.prototype.play;
+    const tones = new Map();
+    let context;
+    function isTone(el) {
+      if (el.tagName !== 'AUDIO' || el.isConnected || el.loop || el.controls || el.srcObject) return false;
+      try {
+        const url = new URL(el.currentSrc || el.src);
+        return url.hostname === 'static.whatsapp.net' && /\.(?:mp3|ogg|wav|m4a)$/i.test(url.pathname);
+      } catch (_) {
+        return false;
+      }
+    }
+    function loadTone(url) {
+      if (!tones.has(url)) {
+        // The element may have cached the file without CORS headers.
+        const tone = fetch(url, { cache: 'reload', credentials: 'omit' }).then(response => {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return response.arrayBuffer();
+        }).then(data => context.decodeAudioData(data));
+        tones.set(url, tone);
+        tone.catch(() => tones.delete(url));
+      }
+      return tones.get(url);
+    }
+    let playing = 0;
+    async function playTone(el) {
+      context = context || new AudioContext();
+      playing++;
+      const done = () => {
+        // A running context keeps the audio hardware awake.
+        if (--playing === 0) context.suspend().catch(() => {});
+      };
+      try {
+        const ready = Promise.all([loadTone(el.currentSrc || el.src), context.resume()]);
+        const late = new Promise((_, reject) => setTimeout(() => reject(new Error('Nada belum siap')), 1500));
+        const [buffer] = await Promise.race([ready, late]);
+        if (context.state !== 'running') throw new Error('AudioContext ' + context.state);
+        const source = context.createBufferSource();
+        const gain = context.createGain();
+        gain.gain.value = el.volume;
+        source.buffer = buffer;
+        source.connect(gain).connect(context.destination);
+        source.onended = () => {
+          done();
+          el.dispatchEvent(new Event('ended'));
+        };
+        source.start();
+      } catch (error) {
+        done();
+        throw error;
+      }
+    }
+    HTMLMediaElement.prototype.play = function() {
+      // Detached elements never reach the document listener below.
+      if (isMuted) mute(this);
+      else restore(this);
+      if (!isTone(this)) return nativePlay.call(this);
+      if (this.muted) return Promise.resolve();
+      return playTone(this).catch(() => nativePlay.call(this));
+    };
+
     document.addEventListener('play', function(e) {
       if (e.target && (e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO')) {
         if (isMuted) mute(e.target);
