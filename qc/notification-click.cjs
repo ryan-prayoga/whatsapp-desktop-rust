@@ -45,6 +45,20 @@ async function check(engine) {
       && result.afterClose === false
       && result.calls.join() === 'onclick:click:true,listener';
     if (!ok) process.exitCode = 1;
+
+    // Banners outlive the page. After a reload an old tag must not open the
+    // chat of a newer notification.
+    await page.reload();
+    const reloaded = await page.evaluate(async oldTags => {
+      const fresh = new Notification('Tono', { body: 'Baru' });
+      let opened = false;
+      fresh.onclick = () => { opened = true; };
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const stale = oldTags.map(tag => window.__waDeskNotificationClicked(tag));
+      return { stale, opened, tag: window.sent[0].tag };
+    }, result.tags);
+    console.log(engine, 'stale click after reload', JSON.stringify(reloaded));
+    if (reloaded.stale.some(Boolean) || reloaded.opened || !Number.isSafeInteger(reloaded.tag)) process.exitCode = 1;
   } finally {
     await browser.close();
   }

@@ -143,7 +143,9 @@
   // this window, and the click reaches WhatsApp's handler, which opens the chat.
   (function() {
     var MAX_TRACKED = 100;
-    var nextTag = 1;
+    // Banners outlive the page, so tags continue from the clock: a click on an
+    // old one must not match a notification made after a reload or relaunch.
+    var nextTag = Date.now();
     var tracked = new Map();
 
     function dispatchNativeNotification(title, options, target) {
@@ -638,11 +640,22 @@
     };
     window.triggerBadgeCheck = () => sync(true);
 
+    // WhatsApp's rail is a plain <header> today and was a <nav> before. Other
+    // headers exist too, so the rail is the one holding the Chats tab.
     const observer = new MutationObserver(schedule);
-    const navSelector = 'nav, [role="navigation"]';
+    const railSelector = 'header, nav, [role="navigation"]';
+    const CHATS_TAB = /^(?:chats?|obrolan)(?=$|[,:\s(]+\d)/i;
     let navigation;
+    function findNavigation() {
+      for (const root of document.querySelectorAll(railSelector)) {
+        for (const el of root.querySelectorAll('[aria-label]')) {
+          if (CHATS_TAB.test(el.getAttribute('aria-label').trim())) return root;
+        }
+      }
+      return null;
+    }
     function bind() {
-      const next = document.querySelector(navSelector);
+      const next = findNavigation();
       if (navigation === next) return;
       navigation = next;
       observer.disconnect();
@@ -658,8 +671,10 @@
         if (navigation?.isConnected) return;
         if (navigation) return bind();
         for (const record of records) {
+          // The rail can be added whole, or filled after its shell is in place.
+          if (record.target.closest?.(railSelector)) return bind();
           for (const node of record.addedNodes) {
-            if (node.nodeType === 1 && (node.matches(navSelector) || node.querySelector(navSelector))) return bind();
+            if (node.nodeType === 1 && (node.matches(railSelector) || node.querySelector(railSelector))) return bind();
           }
         }
       }).observe(document.body, { childList: true, subtree: true });
@@ -668,7 +683,7 @@
       window.addEventListener('pageshow', e => { if (e.persisted) sync(true); });
       document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(true); });
       // Repair silent native resets even when no DOM mutation follows.
-      setInterval(() => sync(true), 30000);
+      setInterval(() => { bind(); sync(true); }, 30000);
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();

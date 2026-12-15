@@ -60,6 +60,31 @@ async function check(engine) {
     await expectClear('pending IPC then zero and focus');
     await page.evaluate(() => { window.releaseStalled(); });
     await expectClear('late response after timeout');
+
+    // Today's layout: the rail is a <header> without <nav>, the chat list has
+    // a <header> of its own, and the rail appears after the page has loaded.
+    const expectCount = async (name, count) => {
+      const ok = await page.waitForFunction(value => window.displayed === value, count, {timeout:2500}).then(() => true, () => false);
+      console.log(engine, name, JSON.stringify(await page.evaluate(() => window.displayed)));
+      if (!ok) process.exitCode = 1;
+    };
+    await page.reload();
+    await page.evaluate(() => {
+      document.title = 'WhatsApp';
+      document.body.innerHTML = '<div id="app"></div>';
+    });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      document.querySelector('#app').innerHTML = '<div><header><h1>WhatsApp</h1><button aria-label="New chat"></button></header></div>'
+        + '<header id="rail"><div><button aria-label="Chats, 4 unread messages"></button><button aria-label="Calls"></button><button aria-label="Status"></button></div></header>';
+    });
+    await expectCount('header rail', '4');
+    await page.evaluate(() => { document.querySelector('#rail button').setAttribute('aria-label', 'Chats, 5 unread messages'); });
+    await expectCount('header rail update', '5');
+    await page.evaluate(() => { document.querySelector('#rail button').setAttribute('aria-label', 'Chats'); });
+    await expectClear('header rail read');
+    await page.evaluate(() => { document.title = '(3) WhatsApp'; });
+    await expectCount('header rail title only', '3');
   } finally {
     await browser.close();
   }

@@ -47,6 +47,23 @@ fn identifier(label: &str, tag: u64, nonce: u64) -> String {
     format!("{PREFIX}|{label}|{tag}|{nonce}")
 }
 
+/// Where a launch starts counting. Delivered notifications outlive the app,
+/// and macOS only updates the old one, without a banner, when an identifier
+/// comes back, so the count continues from the clock instead of from 1.
+fn first_nonce(now: std::time::SystemTime) -> u64 {
+    now.duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |elapsed| elapsed.as_millis() as u64)
+}
+
+fn next_nonce() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::OnceLock;
+    static NONCE: OnceLock<AtomicU64> = OnceLock::new();
+    NONCE
+        .get_or_init(|| AtomicU64::new(first_nonce(std::time::SystemTime::now())))
+        .fetch_add(1, Ordering::Relaxed)
+}
+
 fn parse(identifier: &str) -> Option<(String, u64)> {
     let mut parts = identifier.split('|');
     if parts.next()? != PREFIX {
@@ -81,7 +98,6 @@ fn activate(app: &tauri::AppHandle, label: &str, tag: u64) {
 #[cfg(target_os = "macos")]
 #[allow(deprecated)] // NSUserNotification: the plugin relies on it as well.
 mod macos {
-    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::OnceLock;
 
     use objc2::rc::Retained;
@@ -94,7 +110,6 @@ mod macos {
     use tauri::{AppHandle, Manager, WebviewWindow};
 
     static APP: OnceLock<AppHandle> = OnceLock::new();
-    static NONCE: AtomicU64 = AtomicU64::new(1);
 
     define_class!(
         // SAFETY: NSObject has no subclassing requirements, and this class
@@ -155,7 +170,7 @@ mod macos {
     }
 
     pub fn show(window: &WebviewWindow, tag: u64, title: &str, body: &str) -> Result<(), String> {
-        let id = super::identifier(window.label(), tag, NONCE.fetch_add(1, Ordering::Relaxed));
+        let id = super::identifier(window.label(), tag, super::next_nonce());
         let title = title.to_owned();
         let body = body.to_owned();
         // The center and its delegate callbacks belong to the main thread.
@@ -177,6 +192,17 @@ mod macos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifiers_differ_between_launches() {
+        use std::time::{Duration, UNIX_EPOCH};
+        // macOS silently updates a delivered notification when a later one
+        // reuses its identifier, so a relaunch must not start over.
+        let launch = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let relaunch = launch + Duration::from_secs(1);
+        assert!(first_nonce(relaunch) > first_nonce(launch) + 100);
+        assert!(next_nonce() < next_nonce());
+    }
 
     #[test]
     fn identifiers_round_trip_and_reject_foreign_ones() {
