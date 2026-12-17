@@ -1,12 +1,12 @@
 {
   "name": "whatsapp-desktop-rust",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Ultra-lightweight, native WhatsApp Desktop alternative built with Rust & Tauri v2",
   "private": true,
   "scripts": {
     "dev": "tauri dev",
     "test": "node --test tests",
-    "qc:browser": "node qc/badge-perf.cjs && node qc/badge-edge.cjs && node qc/rail-align.cjs && node qc/notification-click.cjs && node qc/notification-sound.cjs",
+    "qc:browser": "node qc/badge-perf.cjs && node qc/badge-edge.cjs && node qc/rail-align.cjs && node qc/notification-click.cjs && node qc/notification-sound.cjs && node qc/voice-click.cjs",
     "build": "node scripts/build.cjs"
   },
   "devDependencies": {

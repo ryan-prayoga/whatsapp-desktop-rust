@@ -30,7 +30,7 @@
       'html, body, #app { width: 100% !important; height: 100% !important; min-width: 0 !important; overflow: hidden !important; -webkit-font-smoothing: antialiased; } ' +
       '#app > div, #app .two { width: 100% !important; height: 100% !important; min-width: 0 !important; max-width: 100% !important; top: 0 !important; margin: 0 !important; border-radius: 0 !important; } ' +
       '#pane-side, div[data-testid="chat-list"] { min-width: 200px !important; -webkit-overflow-scrolling: touch !important; } ' +
-      '#main { min-width: 240px !important; -webkit-overflow-scrolling: touch !important; } ' +
+      '#main { min-width: 240px !important; } ' +
       '#wa-hud-toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: rgba(32, 44, 51, 0.96); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: #00a884; border: 1px solid rgba(0, 168, 132, 0.5); border-radius: 20px; padding: 9px 24px; font-size: 13px; font-weight: 600; z-index: 2147483647 !important; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.85); pointer-events: none; transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1); opacity: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; } ' +
       '#wa-settings-container::-webkit-scrollbar, #wa-shortcuts-overlay div::-webkit-scrollbar { width: 6px; } ' +
       '#wa-settings-container::-webkit-scrollbar-thumb, #wa-shortcuts-overlay div::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 3px; } ' +
@@ -477,26 +477,58 @@
     })(0);
   })();
 
+  // WhatsApp can recycle message rows between pointerdown and click.
+  // Use the visible play icon when an adjacent hit area overlaps it.
+  (function() {
+    const icons = '[data-icon="audio-play"], [data-icon="ptt-play"], [data-icon="audio-play-refreshed"]';
+    const controls = 'button, [role="button"]';
+    let pressed = null;
+
+    function voiceTarget(event) {
+      const button = event.target.closest?.(controls);
+      const chat = button?.closest('#main');
+      if (!chat || !button.querySelector(icons)) return null;
+      const contains = element => {
+        const rect = element.getBoundingClientRect();
+        return event.clientX >= rect.left && event.clientX < rect.right &&
+          event.clientY >= rect.top && event.clientY < rect.bottom;
+      };
+      let target = button;
+      if (!contains(button.querySelector(icons))) {
+        for (const icon of chat.querySelectorAll(icons)) {
+          if (contains(icon)) {
+            target = icon.closest(controls) || button;
+            break;
+          }
+        }
+      }
+      return { button, target, id: target.closest('[data-id]')?.dataset.id };
+    }
+
+    window.addEventListener('pointerdown', event => {
+      pressed = event.button === 0 ? voiceTarget(event) : null;
+    }, true);
+    window.addEventListener('pointercancel', () => { pressed = null; }, true);
+    window.addEventListener('click', event => {
+      if (!event.isTrusted || !event.detail) return;
+      const start = pressed;
+      pressed = null;
+      if (!start) return;
+      const end = voiceTarget(event);
+      if (!end) return;
+      const same = start.id ? start.id === end.id : start.target === end.target;
+      if (same && end.button === end.target) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (same) end.target.click();
+    }, true);
+  })();
+
   // --- 9. Mute Audio ---
   (function() {
     var isMuted = false;
-    const mutedMedia = new WeakMap();
-    function mute(el) {
-      if (!mutedMedia.has(el)) mutedMedia.set(el, el.muted);
-      el.muted = true;
-    }
-    function restore(el) {
-      if (mutedMedia.has(el)) {
-        el.muted = mutedMedia.get(el);
-        mutedMedia.delete(el);
-      }
-    }
     window.setMuteAudio = function(value, fromSync) {
       isMuted = !!value;
-      if (isMuted) document.querySelectorAll('audio, video').forEach(mute);
-      else {
-        document.querySelectorAll('audio, video').forEach(restore);
-      }
       if (!fromSync) {
         showFloatingToast(isMuted ? 'Audio Notifikasi: Dimatikan' : 'Audio Notifikasi: Diaktifkan');
         shareSetting('mute', isMuted);
@@ -549,6 +581,7 @@
         const ready = Promise.all([loadTone(el.currentSrc || el.src), context.resume()]);
         const late = new Promise((_, reject) => setTimeout(() => reject(new Error('Nada belum siap')), 1500));
         const [buffer] = await Promise.race([ready, late]);
+        if (isMuted || el.muted) return done();
         if (context.state !== 'running') throw new Error('AudioContext ' + context.state);
         const source = context.createBufferSource();
         const gain = context.createGain();
@@ -566,20 +599,12 @@
       }
     }
     HTMLMediaElement.prototype.play = function() {
-      // Detached elements never reach the document listener below.
-      if (isMuted) mute(this);
-      else restore(this);
       if (!isTone(this)) return nativePlay.call(this);
-      if (this.muted) return Promise.resolve();
-      return playTone(this).catch(() => nativePlay.call(this));
+      if (isMuted || this.muted) return Promise.resolve();
+      return playTone(this).catch(() => {
+        if (!isMuted) return nativePlay.call(this);
+      });
     };
-
-    document.addEventListener('play', function(e) {
-      if (e.target && (e.target.tagName === 'AUDIO' || e.target.tagName === 'VIDEO')) {
-        if (isMuted) mute(e.target);
-        else restore(e.target);
-      }
-    }, true);
   })();
 
   // --- 10. Dock & Tooltip Unread Badge ---

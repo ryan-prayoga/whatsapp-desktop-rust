@@ -5025,7 +5025,7 @@ dependencies = [
 
 [[package]]
 name = "whatsapp-desktop-rust"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "block2",
  "dirs 5.0.1",

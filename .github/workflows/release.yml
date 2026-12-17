@@ -103,8 +103,9 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'WhatsApp Desk ${{ github.ref_name }} (macOS, Windows, Linux)'
           releaseBody: |
-            - macOS: bunyi notifikasi tidak lagi muncul sebagai "Now Playing" di Control Center dan aplikasi notch.
-            - Senyapkan Audio sekarang juga menyenyapkan bunyi notifikasi pesan.
+            - Voice note dan video tetap bersuara saat notifikasi disenyapkan.
+            - Klik ikon putar lebih akurat ketika beberapa voice note berurutan.
+            - File bisa diseret langsung ke chat WhatsApp untuk dilampirkan.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

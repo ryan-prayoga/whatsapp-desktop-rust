@@ -74,10 +74,15 @@ async function check(engine) {
       await ring.play();
       return { native: native.length, graph };
     });
-    await run('muted voice note', { muted: true }, async () => {
+    await run('notification mute preserves media', [false, false, true], async () => {
+      const attached = document.body.appendChild(new Audio());
+      const silent = document.body.appendChild(document.createElement('video'));
+      silent.muted = true;
       window.setMuteAudio(true, true);
       await new Audio('blob:https://web.whatsapp.com/voice').play();
-      return { muted: native[0].muted };
+      await attached.play();
+      await silent.play();
+      return native.map(entry => entry.muted);
     });
     await run('context refused', { native: 1, graph: 0 }, async url => {
       window.contextState = 'suspended';

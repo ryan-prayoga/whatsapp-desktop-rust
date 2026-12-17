@@ -694,6 +694,8 @@ fn create_window(app: &AppHandle, id: u64, visible: bool) -> tauri::Result<Webvi
         .inner_size(1100.0, 750.0)
         .min_inner_size(450.0, 320.0)
         .resizable(true)
+        // Let WhatsApp Web receive file drops through DOM drag events.
+        .disable_drag_drop_handler()
         .devtools(true)
         .user_agent(&user_agent)
         .on_document_title_changed(|window, _| {
