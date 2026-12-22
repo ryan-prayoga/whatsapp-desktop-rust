@@ -103,7 +103,7 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'WhatsApp Desk ${{ github.ref_name }} (macOS, Windows, Linux)'
           releaseBody: |
-            - Link wa.me bisa dibuka langsung di aplikasi: izinkan browser membuka WhatsApp Desk, lalu chat terbuka dengan teks yang sudah terisi.
+            - Chat dari link wa.me terbuka langsung tanpa memuat ulang WhatsApp.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
