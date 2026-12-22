@@ -33,7 +33,8 @@ pub fn run() {
         .manage(applock::AppLock::default())
         .manage(commands::Badges::default())
         .manage(commands::UpdateInstall::default())
-        .manage(downloads::Downloads::default());
+        .manage(downloads::Downloads::default())
+        .manage(links::LoadedPages::default());
 
     // 2. Invoke Handlers
     builder = builder.invoke_handler(tauri::generate_handler![

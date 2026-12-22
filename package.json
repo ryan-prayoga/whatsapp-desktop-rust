@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tauri dev",
     "test": "node --test tests",
-    "qc:browser": "node qc/badge-perf.cjs && node qc/badge-edge.cjs && node qc/rail-align.cjs && node qc/notification-click.cjs && node qc/notification-sound.cjs && node qc/voice-click.cjs",
+    "qc:browser": "node qc/badge-perf.cjs && node qc/badge-edge.cjs && node qc/rail-align.cjs && node qc/notification-click.cjs && node qc/notification-sound.cjs && node qc/voice-click.cjs && node qc/open-chat.cjs",
     "build": "node scripts/build.cjs"
   },
   "devDependencies": {

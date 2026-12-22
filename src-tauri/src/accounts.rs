@@ -701,11 +701,18 @@ fn create_window(app: &AppHandle, id: u64, visible: bool) -> tauri::Result<Webvi
         .on_document_title_changed(|window, _| {
             let _ = window.set_title(&title_for(window.app_handle(), window.label()));
         })
-        .on_page_load(|window, payload| match payload.event() {
-            tauri::webview::PageLoadEvent::Started => window
-                .state::<crate::downloads::Downloads>()
-                .cancel_window(window.label()),
-            tauri::webview::PageLoadEvent::Finished => crate::applock::sync_window(&window),
+        .on_page_load(|window, payload| {
+            let loaded = matches!(payload.event(), tauri::webview::PageLoadEvent::Finished);
+            window
+                .state::<crate::links::LoadedPages>()
+                .set(window.label(), loaded);
+            if loaded {
+                crate::applock::sync_window(&window);
+            } else {
+                window
+                    .state::<crate::downloads::Downloads>()
+                    .cancel_window(window.label());
+            }
         })
         .initialization_script(include_str!("../assets/injected.js"));
     if id == 0 {

@@ -243,6 +243,17 @@
     }
   }, true);
 
+  // Opens a chat link without reloading. WhatsApp Web handles clicks on its own
+  // links and cancels them; if it does not, the click loads the link instead.
+  window.__waDeskOpenChat = function(url) {
+    var link = document.createElement('a');
+    link.href = url;
+    link.hidden = true;
+    document.documentElement.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
   // --- 7. Privacy Mode (Anti-Intip) ---
   (function() {
     var isPrivacyActive = false;

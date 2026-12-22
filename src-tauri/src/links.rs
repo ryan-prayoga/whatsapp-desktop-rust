@@ -1,9 +1,36 @@
 //! Opens `whatsapp://send` links, such as those from wa.me pages, as chats.
 
-use tauri::{AppHandle, Url};
+use std::{
+    collections::HashSet,
+    sync::{Mutex, PoisonError},
+};
+
+use tauri::{AppHandle, Manager, Url, WebviewWindow};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 const SEND_URL: &str = "https://web.whatsapp.com/send/";
+
+/// Windows whose page has finished loading and can open a chat by itself.
+#[derive(Default)]
+pub struct LoadedPages(Mutex<HashSet<String>>);
+
+impl LoadedPages {
+    pub fn set(&self, label: &str, loaded: bool) {
+        let mut labels = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if loaded {
+            labels.insert(label.into());
+        } else {
+            labels.remove(label);
+        }
+    }
+
+    fn contains(&self, label: &str) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(label)
+    }
+}
 
 /// Handles the link the app was started with and every link after that.
 pub fn init(app: &AppHandle) {
@@ -24,11 +51,25 @@ fn open(app: &AppHandle, urls: &[Url]) {
         return;
     };
     if let Some(url) = urls.iter().rev().find_map(chat_url) {
-        if let Err(err) = window.navigate(url) {
+        if let Err(err) = open_chat(&window, url) {
             log::warn!("Gagal membuka link WhatsApp: {err}");
         }
     }
     let _ = crate::accounts::show_window(&window);
+}
+
+/// Lets a loaded page open the chat in place; otherwise loads the link.
+fn open_chat(window: &WebviewWindow, url: Url) -> tauri::Result<()> {
+    if window.state::<LoadedPages>().contains(window.label()) {
+        window.eval(open_script(&url))
+    } else {
+        window.navigate(url)
+    }
+}
+
+fn open_script(url: &Url) -> String {
+    let url = serde_json::Value::from(url.as_str());
+    format!("window.__waDeskOpenChat ? window.__waDeskOpenChat({url}) : location.assign({url});")
 }
 
 /// Rebuilds the link from its phone number and text alone, so nothing else a
@@ -116,6 +157,18 @@ mod tests {
         ] {
             assert_eq!(chat(link), None, "{link}");
         }
+    }
+
+    #[test]
+    fn link_text_cannot_break_out_of_the_script() {
+        let link = Url::parse("whatsapp://send?text=%22);alert(1);//%5C%0A'").unwrap();
+        let script = open_script(&chat_url(&link).unwrap());
+        assert_eq!(
+            script.matches('"').count(),
+            4,
+            "only the two quoted URLs: {script}"
+        );
+        assert!(!script.contains("alert(1)"));
     }
 
     #[test]
