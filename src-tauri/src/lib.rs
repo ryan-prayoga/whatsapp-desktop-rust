@@ -71,6 +71,18 @@ pub fn run() {
         commands::set_native_theme,
     ]);
 
+    // macOS can kill the renderer of a window that sat idle. Without a reload
+    // the window stays blank until the app is force quit.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.on_web_content_process_terminate(|webview| {
+            log::warn!("Proses web {} mati, memuat ulang", webview.label());
+            if let Err(err) = webview.reload() {
+                log::warn!("Gagal memuat ulang {}: {err}", webview.label());
+            }
+        });
+    }
+
     // 3. Setup & App Lifecycle
     builder
         .setup(|app| {
