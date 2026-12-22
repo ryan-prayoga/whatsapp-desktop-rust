@@ -2,6 +2,7 @@ mod accounts;
 mod applock;
 mod commands;
 mod downloads;
+mod links;
 mod menus;
 mod notify;
 mod tray;
@@ -19,6 +20,7 @@ pub fn run() {
                 let _ = accounts::show_window(&window);
             }
         }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--autostart"]),
@@ -104,6 +106,7 @@ pub fn run() {
             notify::init(app.handle());
             accounts::create_startup_windows(app.handle())?;
             accounts::clean_removed_profiles(app.handle());
+            links::init(app.handle());
 
             // macOS menu bar: app, Edit, and Window with the accounts (Cmd+1…9).
             menus::install(app.handle())?;

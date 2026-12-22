@@ -40,6 +40,7 @@ Setelah memasang dependensi, jalankan `pnpm test` dan `cargo test --locked --man
 - **Badge Unread di Dock (macOS):** Badge hanya menampilkan jumlah positif dari tab Chat atau judul WhatsApp Web. Jika angkanya nol atau tidak tersedia, badge dikosongkan.
 - **Menu Bar & Tray Icon:** Menu bar native Cocoa di macOS (`Cmd+C`, `Cmd+V`, `Cmd+A`, `Cmd+Z`) dan System Tray terintegrasi di semua platform.
 - **Pencegatan Link Eksternal:** Tautan tautan luar otomatis dibuka di browser default sistem tanpa mengganggu jendela WhatsApp.
+- **Buka Link wa.me di Aplikasi:** Di halaman wa.me, izinkan browser membuka **WhatsApp Desk**. Chat ke nomor itu terbuka di akun yang terakhir aktif dengan teks yang sudah terisi, tanpa terkirim otomatis. Tombol **WhatsApp Web** di halaman yang sama tetap membuka browser.
 - **Proteksi Single-Instance:** Mencegah aplikasi terbuka ganda. Membuka aplikasi lagi akan langsung memfokuskan jendela yang sudah aktif.
 - **Auto-Start saat Booting:** Dukungan peluncuran otomatis saat komputer menyala lewat sistem LaunchAgent / Registry.
 
