@@ -103,9 +103,7 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'WhatsApp Desk ${{ github.ref_name }} (macOS, Windows, Linux)'
           releaseBody: |
-            - Voice note dan video tetap bersuara saat notifikasi disenyapkan.
-            - Klik ikon putar lebih akurat ketika beberapa voice note berurutan.
-            - File bisa diseret langsung ke chat WhatsApp untuk dilampirkan.
+            - Window tidak lagi kosong setelah lama idle; halaman dimuat ulang otomatis saat macOS mematikan proses webnya.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
