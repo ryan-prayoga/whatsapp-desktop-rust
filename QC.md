@@ -2,6 +2,14 @@
 
 14 Desember 2026 · main · basis aaccd80 · macOS arm64 · Rust 1.90.0 · Node 20.19.0
 
+## Regresi panel stiker macOS · 26 Desember 2026
+
+Saat WhatsApp Desk 0.3.8 macet, `sample` pada proses WebContent menunjukkan 512 antrean `org.webkit.ImageDecoder` menunggu di `AsyncImageDecoder`. Thread utama menunggu balasan IPC untuk `BlobRegistryProxy::blobSize`.
+
+Untuk mengulang uji pembanding, gunakan WKWebView macOS dengan 80 gambar WebP animasi 512 × 512, enam frame per gambar, masing-masing memakai URL Blob berbeda. Tampilkan semua gambar bersamaan pada ukuran 24 × 24. Setelah dua detik, ukur jumlah thread proses WebContent dengan `ps -M -p PID`. Pada macOS 27.3.1, pengaturan bawaan menghasilkan 88 thread. Setelah decoding asinkron gambar animasi dimatikan, hasilnya 14 thread dan warna frame masih berubah.
+
+Uji lanjutan mengganti isi panel tujuh kali setiap 500 ms dengan 100 gambar baru per putaran. WKWebView mencapai putaran ketujuh dan tetap menjawab evaluasi JavaScript. Uji ini memakai halaman sintetis. Saat memperbarui macOS, periksa juga panel stiker akun utama dan tambahan karena setter WebKit yang dipakai bersifat privat. Pastikan animasi bergerak, panel dapat ditutup dan kolom pesan merespons setelah beberapa kali berpindah paket.
+
 ## Regresi titik merah pada Dock
 
 Pada kode awal, uji WebKit mereproduksi enam kasus yang memunculkan titik tanpa angka global. Kasus ini meliputi simbol di judul, label aksesibilitas, elemen tersembunyi, jumlah di baris chat, pemulihan fokus dan penanda yang tertinggal setelah jumlah global hilang. [Uji browser](qc/badge-perf.cjs) kini mengharuskan badge kosong dalam keenam kasus dan tetap mengharuskan angka 3 muncul jika judul menunjukkan 3. Runtime tidak lagi memindai daftar chat untuk menentukan badge. Keenam kasus lulus di WebKit dan Chromium. Pada masing-masing ukuran daftar simulasi, 700 mutasi label tidak memicu pemindaian daftar. Build bertanda tangan dari basis 6c0e19a dengan perbaikan badge dipasang terpisah dari pekerjaan multiakun. Setelah aplikasi dibuka, pemeriksaan aksesibilitas Dock menunjukkan AXStatusLabel kosong. Pengujian ini tidak mengirim pesan ke akun nyata.

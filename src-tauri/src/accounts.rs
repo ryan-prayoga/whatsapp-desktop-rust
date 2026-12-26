@@ -715,16 +715,42 @@ fn create_window(app: &AppHandle, id: u64, visible: bool) -> tauri::Result<Webvi
             }
         })
         .initialization_script(include_str!("../assets/injected.js"));
-    if id == 0 {
-        // The old window label and default WebView data store preserve its login.
-        return builder.build();
-    }
-
+    // Keep the default WebView data store for the original login.
+    let builder = if id == 0 {
+        builder
+    } else {
+        #[cfg(target_os = "macos")]
+        let builder = builder.data_store_identifier(store_identifier(id));
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.data_directory(profiles_dir(app)?.join(&label));
+        builder
+    };
+    let window = builder.build()?;
     #[cfg(target_os = "macos")]
-    let builder = builder.data_store_identifier(store_identifier(id));
-    #[cfg(not(target_os = "macos"))]
-    let builder = builder.data_directory(profiles_dir(app)?.join(&label));
-    builder.build()
+    if let Err(err) = window.with_webview(|view| {
+        use objc2::{msg_send, runtime::AnyObject, sel};
+
+        // Repeated sticker grids can pin all 512 dispatch workers in WebCore's
+        // AsyncImageDecoder, blocking even unrelated synchronous Blob IPC.
+        // Decode animated frames synchronously while keeping playback enabled.
+        // SAFETY: Tauri supplies a live WKWebView on the main thread. These
+        // borrowed objects stay within the callback. The setter is private SPI.
+        unsafe {
+            let webview = view.inner().cast::<AnyObject>();
+            let config: *mut AnyObject = msg_send![webview, configuration];
+            let prefs: *mut AnyObject = msg_send![config, preferences];
+            let supported: bool =
+                msg_send![prefs, respondsToSelector: sel!(_setAnimatedImageAsyncDecodingEnabled:)];
+            if supported {
+                let _: () = msg_send![prefs, _setAnimatedImageAsyncDecodingEnabled: false];
+            } else {
+                log::warn!("WebKit animated image decoding preference unavailable");
+            }
+        }
+    }) {
+        log::warn!("Could not configure WebKit image decoding: {err}");
+    }
+    Ok(window)
 }
 
 async fn pause(millis: u64) {
