@@ -2,18 +2,18 @@
 
 Klien desktop WhatsApp berbasis Rust dan Tauri v2 menggunakan WebKit di macOS, WebView2 di Windows dan WebKitGTK di Linux.
 
-[![Download Latest Release](https://img.shields.io/github/v/release/ryan-prayoga/whatsapp-desktop-rust?label=Download%20v0.3.8&color=00a884)](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest)
+[![Download Latest Release](https://img.shields.io/github/v/release/ryan-prayoga/whatsapp-desktop-rust?label=Download%20v0.3.9&color=00a884)](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest)
 
 ### 📥 Unduh Installer (Multi-Platform)
 
 | Sistem Operasi | Berkas Installer | Tipe |
 | :--- | :--- | :--- |
-| **macOS** | [**WhatsApp.Desk_0.3.8_universal.dmg**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.3.8_universal.dmg) | Universal (Apple Silicon & Intel) |
-| **Windows** | [**WhatsApp.Desk_0.3.8_x64-setup.exe**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.3.8_x64-setup.exe) | Setup Installer (.exe) |
-| **Windows** | [**WhatsApp.Desk_0.3.8_x64_en-US.msi**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.3.8_x64_en-US.msi) | Windows MSI Installer |
-| **Linux** | [**WhatsApp.Desk_0.3.8_amd64.deb**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.3.8_amd64.deb) | Debian / Ubuntu / Mint (.deb) |
-| **Linux** | [**WhatsApp.Desk_0.3.8_amd64.AppImage**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.3.8_amd64.AppImage) | Universal Portable (.AppImage) |
-| **Linux** | [**WhatsApp.Desk-0.3.8-1.x86_64.rpm**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk-0.3.8-1.x86_64.rpm) | Fedora / RHEL / openSUSE (.rpm) |
+| **macOS** | [**WhatsApp.Desk_0.3.9_universal.dmg**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.3.9_universal.dmg) | Universal (Apple Silicon & Intel) |
+| **Windows** | [**WhatsApp.Desk_0.3.9_x64-setup.exe**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.3.9_x64-setup.exe) | Setup Installer (.exe) |
+| **Windows** | [**WhatsApp.Desk_0.3.9_x64_en-US.msi**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.3.9_x64_en-US.msi) | Windows MSI Installer |
+| **Linux** | [**WhatsApp.Desk_0.3.9_amd64.deb**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.3.9_amd64.deb) | Debian / Ubuntu / Mint (.deb) |
+| **Linux** | [**WhatsApp.Desk_0.3.9_amd64.AppImage**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk_0.3.9_amd64.AppImage) | Universal Portable (.AppImage) |
+| **Linux** | [**WhatsApp.Desk-0.3.9-1.x86_64.rpm**](https://github.com/ryan-prayoga/whatsapp-desktop-rust/releases/latest/download/WhatsApp.Desk-0.3.9-1.x86_64.rpm) | Fedora / RHEL / openSUSE (.rpm) |
 
 ---
 

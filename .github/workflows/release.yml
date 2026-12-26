@@ -103,7 +103,8 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'WhatsApp Desk ${{ github.ref_name }} (macOS, Windows, Linux)'
           releaseBody: |
-            - Chat dari link wa.me terbuka langsung tanpa memuat ulang WhatsApp.
+            - Mengatasi aplikasi yang macet saat panel stiker animasi dibuka berulang kali di macOS.
+            - Memperbaiki izin akses kamera dan mikrofon di macOS.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
